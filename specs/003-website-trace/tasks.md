@@ -67,9 +67,13 @@ These block every user story.
 
 ### Read windows
 
-- [ ] T020 [US1] Add a separate trailing-context setting to src/agent_harness/committed_sources.py and `--window-trail N` to benchmarks/website_read_only.py. Default 5.
-- [ ] T021 [P] [US1] Add tests in tests/test_agent.py for trailing windows and file-end clipping.
-- [ ] T022 [US1] Compare a symmetric window on Books and Article in docs/experiments/website-window-edges.md.
+- [x] T020 [US1] Add a separate trailing-context setting to src/agent_harness/committed_sources.py and `--window-trail N` to benchmarks/website_read_only.py. Default 5.
+- [x] T021 [P] [US1] Add tests in tests/test_agent.py for trailing windows and file-end clipping.
+- [x] T022 [US1] Compare a symmetric window on Books and Article in docs/experiments/website-window-edges.md.
+
+- [x] T031 [US1] Add `--free-repeat-reads`, `--search-guidance`, and `--claim-progress` and compare them on Article.
+- [ ] T032 [US1] Find out why Article never calls claim_link. Start by aligning the Article and Books task prompts.
+- [ ] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call, before rerunning window comparisons.
 
 ### Checkpoint
 

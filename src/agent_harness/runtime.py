@@ -87,6 +87,8 @@ def run(
     recovery_tool_limit: int = 0,
     on_exploration_exhausted: Callable[[list[dict], dict[str, set[int]], float], Turn | None] | None = None,
     max_answer_retries: int = 2,
+    free_repeat_reads: bool = False,
+    search_guidance: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -160,6 +162,13 @@ def run(
                 "line that sends the HTTP request. route is the backend HttpTrigger line. "
                 "Claim each link as soon as you have read it. Answer after all three claims are accepted."
             )
+            if search_guidance:
+                # General guidance on how to look, naming no file, line, or task-specific identifier.
+                messages[0]["content"] += (
+                    " To find the ui_call, search the store's name with intent usage and open a "
+                    "candidate in the screen file. To find the fetch, search with intent request. "
+                    "To find the route, search the feature name with intent handler."
+                )
         messages[0]["content"] += (
             " Use search_source to find relevant committed files. "
             "Verify frontend and backend evidence and cite file IDs with line numbers. "
@@ -363,9 +372,16 @@ def run(
                                     "Use its prior result. Choose a different candidate or an unread "
                                     "adjacent window if evidence is still missing."
                                 )
+                                if free_repeat_reads:
+                                    # A repeat opens nothing, so it does not spend a call.
+                                    if spend_reserve:
+                                        recovery_attempts -= 1
+                                    else:
+                                        attempts -= 1
                                 event("tool", step=step, index=index, tool=name, decision="allowed",
                                       status="already_read", bytes=0, file_id=key,
-                                      first_line=start, last_line=start + count - 1)
+                                      first_line=start, last_line=start + count - 1,
+                                      **({"free": True} if free_repeat_reads else {}))
                                 messages.append({"role": "tool", "tool_name": name, "content": hint})
                                 continue
                         result = sources.call("read_source" if name == source_read_name else name, args)

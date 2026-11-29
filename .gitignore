@@ -38,3 +38,6 @@ build/
 !docs/experiments/website-reserved-recovery-*.jsonl
 !docs/experiments/website-books-anchor-*.jsonl
 !docs/experiments/website-link-*.jsonl
+!docs/experiments/website-article-search-*.jsonl
+!docs/experiments/website-claim-progress-*.jsonl
+!docs/experiments/website-window-edges-*.jsonl

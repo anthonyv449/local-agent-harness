@@ -86,6 +86,7 @@ class CommittedSources:
         self, files: dict[str, str], *, rank_search_hits: bool = False,
         intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
+        window_trail: int = 5,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -99,6 +100,9 @@ class CommittedSources:
         if not 1 <= window_lead <= 10:
             raise ValueError("Window lead must be between 1 and 10 lines.")
         self.window_lead = window_lead
+        if not 1 <= window_trail <= 10:
+            raise ValueError("Window trail must be between 1 and 10 lines.")
+        self.window_trail = window_trail
         self.claim_links = claim_links
         self._claims: dict[str, tuple[str, int]] = {}
         self._candidates: dict[str, tuple[str, int, int]] = {}
@@ -199,6 +203,7 @@ class CommittedSources:
         cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
+        window_trail: int = 5,
     ):
         git = shutil.which("git")
         if git is None:
@@ -220,7 +225,7 @@ class CommittedSources:
                 files[f"{repo}/{path}"] = blob.decode("utf-8-sig")
         return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
                    candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
-                   window_lead=window_lead, claim_links=claim_links)
+                   window_lead=window_lead, claim_links=claim_links, window_trail=window_trail)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):
@@ -324,7 +329,7 @@ class CommittedSources:
         for _, key, hits in chosen:
             selected = []
             for _, _, number in hits:
-                start, end = max(1, number - self.window_lead), min(len(self._files[key]), number + 5)
+                start, end = max(1, number - self.window_lead), min(len(self._files[key]), number + self.window_trail)
                 if any(start <= old_end and end >= old_start for _, old_start, old_end in selected):
                     continue
                 selected.append((number, start, end))

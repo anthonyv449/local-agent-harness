@@ -920,3 +920,54 @@ class CitationFormatTests(TestCase):
                      "remotes/books/index.js#L20", "remotes/books/index.js (line 20)"):
             self.assertTrue(website_read_only.cites_line(text, "remotes/books/index.js", {20}), text)
         self.assertFalse(website_read_only.cites_line("`remotes/books/index.js`:24", "remotes/books/index.js", {20}))
+
+
+class RepeatReadTests(TestCase):
+    def test_free_repeat_reads_do_not_spend_calls(self):
+        sources = CommittedSources({"website/a.js": "fetch(x)"}, intent_search=True, candidate_reads=True)
+        turns = [Turn(calls=[call("search_source", query="fetch")]),
+                 Turn(calls=[call("read_candidate", candidate_id="C1")])]
+        # Two repeats: within the turn limit, which still caps repeated requests.
+        turns += [Turn(calls=[call("read_candidate", candidate_id="C1")]) for _ in range(2)]
+        for free, outcome in ((False, "tool_limit"), (True, None)):
+            model = ScriptedModel(*turns, Turn("answer"))
+            kwargs = dict(sources=sources, constrain_candidates=True, tool_limit=3, free_repeat_reads=free)
+            events = []
+            if outcome:
+                with self.assertRaises(RunError) as error:
+                    run(model, "trace", None, events.append, **kwargs)
+                self.assertEqual(error.exception.code, outcome)
+            else:
+                self.assertEqual(run(model, "trace", None, events.append, **kwargs), "answer")
+                repeats = [e for e in events if e.get("status") == "already_read"]
+                self.assertEqual((len(repeats), all(e.get("free") for e in repeats)), (2, True))
+
+    def test_search_guidance_is_opt_in_and_general(self):
+        sources = CommittedSources({"website/a.js": "x"}, claim_links=True)
+        prompts = []
+        for guidance in (False, True):
+            model = ScriptedModel(Turn("answer"))
+            run(model, "trace", None, lambda _: None, sources=sources, search_guidance=guidance)
+            prompts.append(model.requests[0][0][0]["content"])
+        self.assertNotIn("intent usage", prompts[0])
+        self.assertIn("intent usage", prompts[1])
+        self.assertNotRegex(prompts[1].split("To find the ui_call", 1)[1], r"\d|\.js|\.cs")
+
+
+class WindowTrailTests(TestCase):
+    def test_trailing_context_is_configurable_and_clipped(self):
+        lines = [f"line {n}" for n in range(1, 31)]
+        lines[9] = "loadThing();"
+        lines[27] = "loadThing();"
+        text = "\n".join(lines)
+        default = CommittedSources({"website/a.js": text}, intent_search=True, candidate_reads=True)
+        wide = CommittedSources({"website/a.js": text}, intent_search=True, candidate_reads=True,
+                                window_lead=6, window_trail=6)
+        result = default.call("search_source", {"query": "loadThing"})
+        self.assertIn("candidate lines 7-15", result)
+        self.assertIn("candidate lines 25-30", result)
+        wide_result = wide.call("search_source", {"query": "loadThing"})
+        self.assertIn("candidate lines 4-16", wide_result)
+        self.assertIn("candidate lines 22-30", wide_result)
+        with self.assertRaises(ValueError):
+            CommittedSources({}, window_trail=11)
