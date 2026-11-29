@@ -45,3 +45,4 @@ build/
 !docs/experiments/website-member-query-*.jsonl
 !docs/experiments/website-claim-actions-*.jsonl
 !docs/experiments/website-8b-*.jsonl
+!docs/experiments/website-8b-*.jsonl

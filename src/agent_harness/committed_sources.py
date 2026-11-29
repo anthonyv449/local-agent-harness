@@ -88,7 +88,8 @@ class CommittedSources:
         self, files: dict[str, str], *, rank_search_hits: bool = False,
         intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
-        window_trail: int = 5, split_member_queries: bool = False,
+        window_trail: int = 5, split_member_queries: bool = False, route_hint: bool = False,
+        chain_check: bool = False,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -109,6 +110,12 @@ class CommittedSources:
         # A dotted query such as store.loadThing only matches call sites. Searching the member
         # name also finds its definition in the store.
         self.split_member_queries = split_member_queries
+        if route_hint and not enumerate_routes:
+            raise ValueError("The route hint needs route enumeration.")
+        self.route_hint = route_hint
+        if chain_check and not claim_links:
+            raise ValueError("The chain check needs link claims.")
+        self.chain_check = chain_check
         self._claims: dict[str, tuple[str, int]] = {}
         self._candidates: dict[str, tuple[str, int, int]] = {}
 
@@ -138,6 +145,8 @@ class CommittedSources:
                 hint = "A route link must be in the API repository."
             elif not _ROUTE.search(text):
                 hint = "That line has no HttpTrigger attribute with a Route."
+                if self.route_hint:
+                    hint += " Search with intent handler to list the backend HTTP routes."
         elif link == "fetch":
             if repo != "website":
                 hint = "A fetch link must be in the website repository."
@@ -157,8 +166,49 @@ class CommittedSources:
                     "or the store hook.")
         if hint:
             return False, "shape_mismatch", hint
+        if self.chain_check:
+            chain = self._chain_problem(link, key, line)
+            if chain:
+                return False, "chain_mismatch", chain
         self._claims[link] = (key, line)
         return True, "accepted", ""
+
+    def _called_method(self, key: str, line: int) -> str:
+        """The store method a UI line calls, such as loadThing in store.loadThing(slug)."""
+        names = [name for name in re.findall(r"\.([A-Za-z_$][\w$]*)\s*\(", self._files[key][line - 1])
+                 if name != "getState"]
+        return names[-1] if names else ""
+
+    def _method_body(self, key: str, name: str) -> range | None:
+        lines = self._files[key]
+        start = re.compile(r"^(\s*)(?:async\s+)?" + re.escape(name)
+                           + r"\s*(?::\s*(?:async\s*)?(?:\(|function\b|[\w$]+\s*=>)|\()")
+        for index, text in enumerate(lines):
+            match = start.match(text)
+            if match:
+                indent = len(match[1])
+                for end in range(index + 1, len(lines)):
+                    stripped = lines[end].strip()
+                    if stripped and len(lines[end]) - len(lines[end].lstrip()) <= indent:
+                        return range(index + 1, end + 2)
+                return range(index + 1, len(lines) + 1)
+        return None
+
+    def _chain_problem(self, link: str, key: str, line: int) -> str:
+        # Uses only the model's own accepted claims and the claimed lines, never expected answers.
+        pairs = {"fetch": "ui_call", "ui_call": "fetch"}
+        other = self._claims.get(pairs.get(link, ""))
+        if other is None:
+            return ""
+        (ui_key, ui_line), (fetch_key, fetch_line) = (
+            (other, (key, line)) if link == "fetch" else ((key, line), other))
+        method = self._called_method(ui_key, ui_line)
+        body = self._method_body(fetch_key, method) if method else None
+        if body is None or fetch_line in body:
+            return ""
+        return (f"The UI call uses {method}, and that request is outside {method} in the store. "
+                f"Claim the request inside {method}." if link == "fetch" else
+                f"The accepted fetch is outside {method}, the store method this line calls.")
 
     def candidate_ids(self) -> tuple[str, ...]:
         return tuple(self._candidates)
@@ -211,7 +261,8 @@ class CommittedSources:
         cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
-        window_trail: int = 5, split_member_queries: bool = False,
+        window_trail: int = 5, split_member_queries: bool = False, route_hint: bool = False,
+        chain_check: bool = False,
     ):
         git = shutil.which("git")
         if git is None:
@@ -234,7 +285,8 @@ class CommittedSources:
         return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
                    candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
                    window_lead=window_lead, claim_links=claim_links, window_trail=window_trail,
-                   split_member_queries=split_member_queries)
+                   split_member_queries=split_member_queries, route_hint=route_hint,
+                   chain_check=chain_check)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):
@@ -399,12 +451,17 @@ class CommittedSources:
                 segments = re.findall(r"[\w-]+", path.casefold().split("{", 1)[0])
                 route_name = "".join(segments)
                 handler_name = re.sub(r"[^\w]", "", handler.casefold())
+                # With the route hint, a class or file name such as ArticleFunctions lists every
+                # route in that file. Kept opt-in so earlier route-enumeration runs reproduce.
+                stem = re.sub(r"[^\w]", "", key.rsplit("/", 1)[-1].rsplit(".", 1)[0].casefold())
                 if term in segments:
                     priority = 0
                 elif term in route_name:
                     priority = 1
                 elif term in handler_name:
                     priority = 2
+                elif self.route_hint and term == stem:
+                    priority = 3
                 else:
                     continue
                 end = min(len(lines), index + 5)

@@ -1105,3 +1105,72 @@ class EmptyReplyTests(TestCase):
             run(ScriptedModel(Turn(""), Turn("  ")), "trace", None, lambda _: None, sources=sources,
                 retry_empty_reply=True)
         self.assertEqual(error.exception.code, "empty_response")
+
+
+class RouteHintTests(TestCase):
+    def test_route_hint_is_opt_in_and_names_no_line(self):
+        files = {"api/Things.cs": "public void Run() {}"}
+        plain = CommittedSources(files, claim_links=True, intent_search=True, enumerate_routes=True)
+        hinted = CommittedSources(files, claim_links=True, intent_search=True, enumerate_routes=True,
+                                  route_hint=True)
+        args = {"link": "route", "file_id": "api/Things.cs", "line": 1}
+        seen = {"api/Things.cs": {1}}
+        self.assertNotIn("intent handler", plain.claim(args, seen)[2])
+        hint = hinted.claim(args, seen)[2]
+        self.assertIn("intent handler", hint)
+        self.assertNotRegex(hint, r"\d")
+        with self.assertRaises(ValueError):
+            CommittedSources(files, route_hint=True)
+        model = ScriptedModel(Turn("answer"))
+        run(model, "trace", None, lambda _: None, sources=hinted)
+        self.assertIn("search the feature name with intent handler", model.requests[0][0][0]["content"])
+
+
+class RouteFileSearchTests(TestCase):
+    CS = ('[Function("GetThings")]\npublic Task Get(\n    [HttpTrigger("get", Route = "things/{id?}")] HttpRequestData req)\n'
+          '[Function("AddThing")]\npublic Task Add(\n    [HttpTrigger("post", Route = "things")] HttpRequestData req)')
+
+    def test_class_name_lists_routes_only_with_the_route_hint(self):
+        files = {"api/ThingFunctions.cs": self.CS}
+        plain = CommittedSources(files, intent_search=True, enumerate_routes=True)
+        hinted = CommittedSources(files, intent_search=True, enumerate_routes=True, claim_links=True,
+                                  route_hint=True)
+        query = {"query": "ThingFunctions", "intent": "handler"}
+        self.assertEqual(plain.call("search_source", query), "No matches.")
+        result = hinted.call("search_source", query)
+        self.assertIn("GET things/{id?} | GetThings", result)
+        self.assertIn("POST things | AddThing", result)
+        self.assertEqual(plain.call("search_source", {"query": "things", "intent": "handler"}),
+                         CommittedSources(files, intent_search=True, enumerate_routes=True).call(
+                             "search_source", {"query": "things", "intent": "handler"}))
+
+
+class ChainCheckTests(TestCase):
+    STORE = ("export const useThingStore = create((set) => ({\n"
+             "  loadThings: async () => {\n    const res = await fetch(withApiPath('/things'));\n  },\n"
+             "  loadThing: async (slug) => {\n    const res = await fetch(withApiPath(`/things/${slug}`));\n  },\n}));")
+    FILES = {"website/remotes/a/index.js": "await thingStore.loadThing(slug);\nconst { things } = useThingStore();",
+             "website/remotes/a/store/useThingStore.js": STORE}
+
+    def claim(self, sources, link, key, line):
+        seen = {k: set(range(1, 20)) for k in self.FILES}
+        return sources.claim({"link": link, "file_id": key, "line": line}, seen)
+
+    def test_fetch_must_be_inside_the_method_the_ui_call_uses(self):
+        sources = CommittedSources(self.FILES, claim_links=True, chain_check=True)
+        store = "website/remotes/a/store/useThingStore.js"
+        self.assertEqual(self.claim(sources, "ui_call", "website/remotes/a/index.js", 1)[1], "accepted")
+        wrong = self.claim(sources, "fetch", store, 3)
+        self.assertEqual(wrong[1], "chain_mismatch")
+        self.assertIn("loadThing", wrong[2])
+        self.assertNotRegex(wrong[2], r"\d")
+        self.assertEqual(self.claim(sources, "fetch", store, 6)[1], "accepted")
+
+    def test_check_is_skipped_without_a_method_name_and_off_by_default(self):
+        store = "website/remotes/a/store/useThingStore.js"
+        hooked = CommittedSources(self.FILES, claim_links=True, chain_check=True)
+        self.assertEqual(self.claim(hooked, "ui_call", "website/remotes/a/index.js", 2)[1], "accepted")
+        self.assertEqual(self.claim(hooked, "fetch", store, 3)[1], "accepted")
+        plain = CommittedSources(self.FILES, claim_links=True)
+        self.claim(plain, "ui_call", "website/remotes/a/index.js", 1)
+        self.assertEqual(self.claim(plain, "fetch", store, 3)[1], "accepted")

@@ -164,6 +164,12 @@ def run(
                 "line that sends the HTTP request. route is the backend HttpTrigger line. "
                 "Claim each link as soon as you have read it. Answer after all three claims are accepted."
             )
+            if sources.route_hint:
+                # Names a search mode, not a file or line.
+                messages[0]["content"] += (
+                    " To find the route, search the feature name with intent handler. "
+                    "That lists the backend HTTP routes with their lines."
+                )
             if search_guidance:
                 # General guidance on how to look, naming no file, line, or task-specific identifier.
                 messages[0]["content"] += (
@@ -489,7 +495,9 @@ def run(
                 messages.append({"role": "user", "content": (
                     "All three links have accepted claims: " + claimed + ". Answer now. Start with the three "
                     "links, one per line, as ui_call: file_id:line, fetch: file_id:line, and route: "
-                    "file_id:line, using exactly these claims. Then give the requested names."
+                    "file_id:line, using exactly these claims. Then list each of these on its own line, "
+                    "using names from the source you read: component, store, request path, HTTP method, "
+                    "route template, handler name."
                 )})
             # After a read adds new lines, report which required links remain open so the
             # model keeps every link in view instead of answering after partial coverage.
