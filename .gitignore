@@ -49,3 +49,4 @@ build/
 !docs/experiments/website-checkpoint-*.jsonl
 !docs/experiments/website-missing-dynamic-*.jsonl
 !docs/experiments/website-rejected-repeats-*.jsonl
+!docs/experiments/website-checkpoint3-*.jsonl
