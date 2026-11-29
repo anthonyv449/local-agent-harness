@@ -1,0 +1,45 @@
+{"event": "pilot", "task": "article", "task_role": "tuning", "allowlist": "shared", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 1024, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}, "mode": "native_tools", "require_repository_reads": true, "focus_read_after_search": false, "structured_read_recovery": true, "rank_search_hits": false, "intent_search": true, "check_source_citations": false, "candidate_reads": true, "constrain_candidates": true, "match_first": true, "handler_intent_recovery": false, "handler_query": "model", "enumerate_routes": true, "link_checklist": false, "window_lead": 3, "tool_budget": 12, "deadline_s": 120, "recovery_budget": 4, "recover_missing_links": true, "claim_links": true, "grader_assisted": false}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 1, "load_duration": 4206000, "prompt_eval_count": 528, "prompt_eval_duration": 769883000, "eval_count": 26, "eval_duration": 391537000, "total_duration": 1173880100}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1456}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 2, "load_duration": 5282500, "prompt_eval_count": 1173, "prompt_eval_duration": 18923000, "eval_count": 28, "eval_duration": 435904000, "total_duration": 547360600}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 2, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 196, "file_id": "website/remotes/writings/Article.js", "first_line": 117, "last_line": 120}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 3, "load_duration": 4189800, "prompt_eval_count": 1277, "prompt_eval_duration": 494240000, "eval_count": 28, "eval_duration": 445568000, "total_duration": 953921600}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 3, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 512, "file_id": "api/ArticleFunctions.cs", "first_line": 6, "last_line": 14}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 4, "load_duration": 5261400, "prompt_eval_count": 1450, "prompt_eval_duration": 956929000, "eval_count": 28, "eval_duration": 445800000, "total_duration": 1418451000}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 4, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 513, "file_id": "api/Publishers/ArticleViewPublisher.cs", "first_line": 31, "last_line": 36}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 5, "load_duration": 4298000, "prompt_eval_count": 1615, "prompt_eval_duration": 997706000, "eval_count": 357, "eval_duration": 6033337000, "total_duration": 7046703000}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "source_citation_retry", "step": 5, "citation_only": false}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 6, "load_duration": 4261100, "prompt_eval_count": 1647, "prompt_eval_duration": 324124000, "eval_count": 27, "eval_duration": 435365000, "total_duration": 774843300}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 6, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 7, "load_duration": 5249200, "prompt_eval_count": 1689, "prompt_eval_duration": 172520000, "eval_count": 26, "eval_duration": 419213000, "total_duration": 608788700}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 7, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1150}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 8, "load_duration": 4718100, "prompt_eval_count": 2108, "prompt_eval_duration": 8854432000, "eval_count": 26, "eval_duration": 435206000, "total_duration": 9359951300}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 8, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1439}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 9, "load_duration": 5285200, "prompt_eval_count": 2616, "prompt_eval_duration": 13183808000, "eval_count": 296, "eval_duration": 5282172000, "total_duration": 18588899500}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "source_citation_retry", "step": 9, "citation_only": false}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 10, "load_duration": 4286100, "prompt_eval_count": 2648, "prompt_eval_duration": 454190000, "eval_count": 29, "eval_duration": 499588000, "total_duration": 972386300}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 10, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 740, "redirected_from": "next", "file_id": "website/remotes/writings/store/useArticleStore.js", "first_line": 8, "last_line": 16}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 11, "load_duration": 4726700, "prompt_eval_count": 2900, "prompt_eval_duration": 2473731000, "eval_count": 29, "eval_duration": 508013000, "total_duration": 3001984400}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_exhausted", "step": 11, "calls": 8}
+{"event": "link_recovery_search", "link": 0, "intent": "usage"}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_recovery_requested", "step": 12}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 12}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 12, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1507, "reserve": true}
+{"event": "link_recovery_candidates", "link": 0, "candidate_count": 8}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_recovery_requested", "step": 13}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 13, "load_duration": 4838200, "prompt_eval_count": 2955, "prompt_eval_duration": 16533967000, "eval_count": 17, "eval_duration": 339611000, "total_duration": 17030190200}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 13, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 587, "file_id": "website/remotes/writings/Article.js", "first_line": 16, "last_line": 24, "reserve": true}
+{"event": "link_recovery_search", "link": 1, "intent": "request"}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_recovery_requested", "step": 14}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 14}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 14, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1512, "reserve": true}
+{"event": "link_recovery_candidates", "link": 1, "candidate_count": 8}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_recovery_requested", "step": 15}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 15, "load_duration": 5235600, "prompt_eval_count": 3699, "prompt_eval_duration": 9330322000, "eval_count": 17, "eval_duration": 390549000, "total_duration": 9741347900}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool", "step": 15, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "already_read", "bytes": 0, "file_id": "api/ArticleFunctions.cs", "first_line": 6, "last_line": 14}
+{"event": "link_recovery_search", "link": 2, "intent": "handler"}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "exploration_recovery_requested", "step": 16}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "inference", "step": 16}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "tool_budget_spent", "step": 16}
+{"run_id": "c77c6ce555cc4c15b0125e48b58b0068", "event": "finish", "outcome": "turn_limit", "elapsed_s": 71.28199999999197}

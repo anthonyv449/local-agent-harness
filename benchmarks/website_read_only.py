@@ -6,7 +6,9 @@ import re
 import subprocess
 import sys
 
-from agent_harness.committed_sources import INTENT_SEARCH, READ, READ_CANDIDATE, SEARCH, CommittedSources
+from agent_harness.committed_sources import (
+    INTENT_SEARCH, LINK_KINDS, READ, READ_CANDIDATE, SEARCH, CommittedSources,
+)
 from agent_harness.ollama import OllamaModel, request
 from agent_harness.runtime import RunError, Turn, run
 
@@ -22,7 +24,8 @@ TASK = TASKS["books"].question
 def cites_line(
     answer: str, path: str, candidates: set[int], *, observed: set[int] | None = None,
 ) -> bool:
-    link = r"(?::|#L|\x60?(?:\s*\(|\s*,\s*|\s+at\s+)lines?\s+)"
+    # Accepts path:12, `path`:12, path#L12, and "path (line 12)" style citations.
+    link = r"(?:\x60?:|#L|\x60?(?:\s*\(|\s*,\s*|\s+at\s+)lines?\s+)"
     pattern = re.escape(path) + link + r"([0-9]{1,7})(?:\s*[-\u2013\u2014]\s*(?:L)?([0-9]{1,7}))?"
     for first, last in re.findall(pattern, answer):
         start, end = int(first), int(last or first)
@@ -99,6 +102,8 @@ def main():
     parser.add_argument("--seconds", type=float, default=120)
     parser.add_argument("--recovery-budget", type=int, choices=range(0, 32), default=0, metavar="{0..31}")
     parser.add_argument("--recover-missing-links", action="store_true")
+    parser.add_argument("--claim-links", action="store_true")
+    parser.add_argument("--answer-retries", type=int, choices=range(0, 9), default=2, metavar="{0..8}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
     parser.add_argument("--match-first", action="store_true")
@@ -113,16 +118,20 @@ def main():
         parser.error("--seconds must be between 1 and 900.")
     if args.recovery_budget >= args.tool_budget:
         parser.error("The recovery budget must be smaller than the tool budget.")
-    if args.recovery_budget and not args.check_source_citations:
-        parser.error("Reserved recovery needs citation checks.")
+    if args.claim_links and (args.link_checklist or args.check_source_citations or args.handler_intent_recovery):
+        parser.error("Link claims replace the grader-assisted checklist, citation checks, and handler recovery.")
+    if args.claim_links and not args.candidate_reads:
+        parser.error("Link claims need candidate reads.")
+    if args.recovery_budget and not (args.check_source_citations or args.claim_links):
+        parser.error("Reserved recovery needs citation checks or link claims.")
     if args.recover_missing_links and not (args.recovery_budget and args.constrain_candidates):
         parser.error("Missing-link recovery needs a recovery budget and constrained candidates.")
     if args.link_checklist and not args.check_source_citations:
         parser.error("The link checklist needs citation checks.")
     if args.window_lead != 3 and not args.intent_search:
         parser.error("Window lead applies to intent search windows.")
-    if args.enumerate_routes and not args.handler_intent_recovery:
-        parser.error("Route enumeration applies to handler-intent recovery.")
+    if args.enumerate_routes and not (args.handler_intent_recovery or args.recover_missing_links):
+        parser.error("Route enumeration applies to handler-intent or missing-link recovery.")
     if args.handler_query != "model" and not args.handler_intent_recovery:
         parser.error("Handler query mode requires handler-intent recovery.")
     if args.handler_intent_recovery and not (args.constrain_candidates and args.check_source_citations):
@@ -167,7 +176,7 @@ def main():
             "api": (args.api, API_COMMIT, api_files),
         }, rank_search_hits=args.rank_search_hits, intent_search=args.intent_search,
             candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes,
-            window_lead=args.window_lead)
+            window_lead=args.window_lead, claim_links=args.claim_links)
         model = OllamaModel(num_predict=args.generation_cap)
         digest = model.verify_local_model(10)
         version = request("/api/version", 10)["version"]
@@ -191,7 +200,10 @@ def main():
             "handler_query": args.handler_query, "enumerate_routes": args.enumerate_routes,
             "link_checklist": args.link_checklist, "window_lead": args.window_lead,
             "tool_budget": args.tool_budget, "deadline_s": args.seconds,
-            "recovery_budget": args.recovery_budget, "recover_missing_links": args.recover_missing_links})
+            "recovery_budget": args.recovery_budget, "recover_missing_links": args.recover_missing_links,
+            "claim_links": args.claim_links, "answer_retries": args.answer_retries,
+            "grader_assisted": bool(args.check_source_citations or args.link_checklist
+                                    or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
 
     def available_read_tool() -> dict:
@@ -306,8 +318,22 @@ def main():
     link_intents = {0: "usage", 1: "request", 2: "handler"}
     recovery_state = {"tried": set(), "pending": None}
 
-    def recover_missing_links(messages: list[dict], reads: dict[str, set[int]], timeout: float):
+    def link_missing(index: int, reads: dict[str, set[int]]) -> bool:
+        if args.claim_links:
+            # Uses only the model's own accepted claims, never expected lines.
+            return LINK_KINDS[index] not in sources.accepted_claims()
         # Grader-assisted, like the citation checks: missing links come from expected lines.
+        _, path, expected = links[index]
+        return not expected & reads.get(path, set())
+
+    def claim_feedback(answer: str, reads: dict[str, set[int]]) -> tuple[str, bool] | None:
+        missing = [kind for kind in LINK_KINDS if kind not in sources.accepted_claims()]
+        if not missing:
+            return None
+        return ("Claims are still needed for: " + ", ".join(missing) + ". Read the line for each "
+                "link, then call claim_link before answering.", False)
+
+    def recover_missing_links(messages: list[dict], reads: dict[str, set[int]], timeout: float):
         pending = recovery_state["pending"]
         recovery_state["pending"] = None
         if pending is not None:
@@ -327,7 +353,7 @@ def main():
                 return Turn(calls=[{"function": {"name": "read_candidate", "arguments": selection}}],
                             metrics=response.metrics, recovery=True)
         for index, (_, path, expected) in enumerate(links):
-            if index in recovery_state["tried"] or expected & reads.get(path, set()):
+            if index in recovery_state["tried"] or not link_missing(index, reads):
                 continue
             recovery_state["tried"].add(index)
             recovery_state["pending"] = (index, frozenset(sources.candidate_ids()))
@@ -365,10 +391,11 @@ def main():
                 select_source_read=select_source_read if args.structured_read_recovery else None,
                 constrain_candidates=args.constrain_candidates, match_first=args.match_first,
                 select_source_action=select_source_action if args.check_source_citations else None,
-                check_source_answer=verify_source_answer if args.check_source_citations else None,
+                check_source_answer=(verify_source_answer if args.check_source_citations
+                                     else claim_feedback if args.claim_links else None),
                 source_progress=(lambda reads: link_progress(reads, links)) if args.link_checklist else None,
                 tool_limit=args.tool_budget, seconds=args.seconds,
-                recovery_tool_limit=args.recovery_budget,
+                recovery_tool_limit=args.recovery_budget, max_answer_retries=args.answer_retries,
                 on_exploration_exhausted=recover_missing_links if args.recover_missing_links else None,
             )
     except RunError:

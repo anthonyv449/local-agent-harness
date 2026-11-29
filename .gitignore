@@ -37,3 +37,4 @@ build/
 !docs/experiments/website-tool-budget-*.jsonl
 !docs/experiments/website-reserved-recovery-*.jsonl
 !docs/experiments/website-books-anchor-*.jsonl
+!docs/experiments/website-link-*.jsonl

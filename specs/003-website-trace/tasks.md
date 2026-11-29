@@ -56,10 +56,12 @@ These block every user story.
 
 ### Model-tracked links
 
-- [ ] T016 [US1] Add the claim_link tool from contracts/source-tools.md to src/agent_harness/committed_sources.py with the read and shape checks.
-- [ ] T017 [US1] Move to an answer-only turn in src/agent_harness/runtime.py once all three links have accepted claims.
-- [ ] T018 [P] [US1] Add tests in tests/test_agent.py for accepted claims, each rejection reason, rejections that never name expected lines, and the answer-only switch.
-- [ ] T019 [US1] Add `--claim-links` to benchmarks/website_read_only.py, rejecting it together with `--link-checklist`, and compare on Books and Article in docs/experiments/website-link-claims.md.
+- [x] T016 [US1] Add the claim_link tool from contracts/source-tools.md to src/agent_harness/committed_sources.py with the read and shape checks.
+- [x] T017 [US1] Move to an answer-only turn in src/agent_harness/runtime.py once all three links have accepted claims.
+- [x] T018 [P] [US1] Add tests in tests/test_agent.py for accepted claims, each rejection reason, rejections that never name expected lines, and the answer-only switch.
+- [x] T019 [US1] Add `--claim-links` to benchmarks/website_read_only.py, rejecting it together with `--link-checklist`, and compare on Books and Article in docs/experiments/website-link-claims.md.
+
+- [x] T029 [US1] Add `--answer-retries N` (default 2) and record it in the pilot event.
 
 ### Read windows
 

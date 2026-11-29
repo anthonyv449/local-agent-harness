@@ -38,6 +38,33 @@ READ_CANDIDATE = {
         "required": ["candidate_id"], "additionalProperties": False,
     },
 }
+LINK_KINDS = ("ui_call", "fetch", "route")
+CLAIM = {
+    "name": "claim_link",
+    "description": (
+        "Claim one trace link after reading its line: ui_call is the screen calling its store, "
+        "fetch is the store's HTTP request, route is the backend HTTP trigger."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "link": {"type": "string", "enum": list(LINK_KINDS)},
+            "file_id": {"type": "string"}, "line": {"type": "integer", "minimum": 1},
+        },
+        "required": ["link", "file_id", "line"], "additionalProperties": False,
+    },
+}
+# Shape checks use only the claimed line, never expected answers.
+_REQUEST = re.compile(r"\b(?:fetch|axios(?:\.\w+)?|withApiPath|withHostPath)\s*\(")
+# A call such as store.load(x), useStore(), or loadArticles(). Keywords like async and if are not calls.
+_CALL = re.compile(
+    r"(?<![\w$.])(?!(?:async|function|if|for|while|switch|catch|return)\b)[A-Za-z_$][\w$]*(?:\.[\w$]+)*\s*\("
+)
+_DECLARATION = re.compile(
+    r"^\s*(?:import\b|export\s+(?:default\s+)?(?:function|class)\b|function\b|class\b"
+    r"|(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?(?:\(|function\b|[\w$]+\s*=>))"
+)
+_ROUTE = re.compile(r"\[\s*HttpTrigger\s*\(.*\bRoute\s*=", re.I)
 TOOLS = [{"type": "function", "function": definition} for definition in (SEARCH, READ)]
 INTENT_SEARCH = {
     **SEARCH,
@@ -56,7 +83,7 @@ class CommittedSources:
     def __init__(
         self, files: dict[str, str], *, rank_search_hits: bool = False,
         intent_search: bool = False, candidate_reads: bool = False,
-        enumerate_routes: bool = False, window_lead: int = 3,
+        enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -70,10 +97,41 @@ class CommittedSources:
         if not 1 <= window_lead <= 10:
             raise ValueError("Window lead must be between 1 and 10 lines.")
         self.window_lead = window_lead
+        self.claim_links = claim_links
+        self._claims: dict[str, tuple[str, int]] = {}
         self._candidates: dict[str, tuple[str, int, int]] = {}
 
     def reset_candidates(self) -> None:
         self._candidates.clear()
+        self._claims.clear()
+
+    def accepted_claims(self) -> dict[str, tuple[str, int]]:
+        return dict(self._claims)
+
+    def claim(self, args: object, observed: dict[str, set[int]]) -> tuple[bool, str]:
+        """Accept a link claim if its line was read in this run and has the link's shape."""
+        if not self.claim_links or not isinstance(args, dict) or set(args) != {"link", "file_id", "line"}:
+            raise ValueError("Invalid claim arguments.")
+        link, key, line = args["link"], args["file_id"], args["line"]
+        if link not in LINK_KINDS or not isinstance(key, str) or type(line) is not int:
+            raise ValueError("Invalid claim arguments.")
+        if key not in self._files:
+            return False, "unknown_file"
+        if line not in observed.get(key, set()):
+            return False, "unread_line"
+        text, repo = self._files[key][line - 1], key.split("/", 1)[0]
+        if link == "route":
+            shaped = repo == "api" and bool(_ROUTE.search(text))
+        elif link == "fetch":
+            shaped = repo == "website" and bool(_REQUEST.search(text))
+        else:
+            in_store = "/store/" in key or "/stores/" in key
+            shaped = (repo == "website" and not in_store and bool(_CALL.search(text))
+                      and not _REQUEST.search(text) and not _DECLARATION.search(text))
+        if not shaped:
+            return False, "shape_mismatch"
+        self._claims[link] = (key, line)
+        return True, "accepted"
 
     def candidate_ids(self) -> tuple[str, ...]:
         return tuple(self._candidates)
@@ -125,7 +183,7 @@ class CommittedSources:
     def load(
         cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
-        enumerate_routes: bool = False, window_lead: int = 3,
+        enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
     ):
         git = shutil.which("git")
         if git is None:
@@ -147,7 +205,7 @@ class CommittedSources:
                 files[f"{repo}/{path}"] = blob.decode("utf-8-sig")
         return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
                    candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
-                   window_lead=window_lead)
+                   window_lead=window_lead, claim_links=claim_links)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):

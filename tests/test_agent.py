@@ -811,3 +811,106 @@ class ReservedRecoveryTests(TestCase):
             with self.assertRaises(ValueError):
                 run(ScriptedModel(), "trace", None, lambda _: None, sources=sources, tool_limit=3,
                     recovery_tool_limit=bad)
+
+
+class LinkClaimTests(TestCase):
+    FILES = {
+        "website/remotes/a/index.js": "import x from 'y';\nawait store.loadThing(slug);\n"
+                                      "export const loader = async () => {\nreturn fetchThings();\nif (ready) {",
+        "website/remotes/a/store/useThing.js": "const r = await fetch(withApiPath('/things'));\nset({ r });",
+        "api/Things.cs": '[Function("GetThings")]\n[HttpTrigger("get", Route = "things")] HttpRequestData req',
+    }
+
+    def sources(self):
+        return CommittedSources(self.FILES, claim_links=True)
+
+    def test_claims_need_a_read_line_and_the_right_shape(self):
+        sources = self.sources()
+        everything = {key: set(range(1, 6)) for key in self.FILES}
+        cases = [
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 2}, {}, "unread_line"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 1}, everything, "shape_mismatch"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/store/useThing.js", "line": 2}, everything,
+             "shape_mismatch"),
+            ({"link": "fetch", "file_id": "api/Things.cs", "line": 2}, everything, "shape_mismatch"),
+            ({"link": "route", "file_id": "api/Things.cs", "line": 1}, everything, "shape_mismatch"),
+            ({"link": "route", "file_id": "api/Missing.cs", "line": 1}, everything, "unknown_file"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 3}, everything, "shape_mismatch"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 5}, everything, "shape_mismatch"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 4}, everything, "accepted"),
+            ({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 2}, everything, "accepted"),
+            ({"link": "fetch", "file_id": "website/remotes/a/store/useThing.js", "line": 1}, everything, "accepted"),
+            ({"link": "route", "file_id": "api/Things.cs", "line": 2}, everything, "accepted"),
+        ]
+        for args, observed, reason in cases:
+            self.assertEqual(sources.claim(args, observed)[1], reason, args)
+        self.assertEqual(set(sources.accepted_claims()), {"ui_call", "fetch", "route"})
+        for bad in ({"link": "ui", "file_id": "x", "line": 1}, {"link": "fetch", "file_id": "x"},
+                    {"link": "fetch", "file_id": "x", "line": "2"}):
+            with self.assertRaises(ValueError):
+                sources.claim(bad, everything)
+        with self.assertRaises(ValueError):
+            CommittedSources(self.FILES).claim(cases[-1][0], everything)
+
+    def test_rejections_never_name_expected_lines(self):
+        sources = self.sources()
+        model = ScriptedModel(
+            Turn(calls=[call("claim_link", link="route", file_id="api/Things.cs", line=2)]),
+            Turn("answer"),
+        )
+        events = []
+        run(model, "trace", None, events.append, sources=sources)
+        observation = model.requests[1][0][-1]
+        self.assertEqual(observation["content"], "Claim rejected for route: unread_line.")
+        tool = next(e for e in events if e["event"] == "tool")
+        self.assertEqual((tool["tool"], tool["claim"]), ("claim_link", "unread_line"))
+
+    def test_three_accepted_claims_switch_to_an_answer_only_turn(self):
+        sources = self.sources()
+        reads = [call("read_source", file_id=key, start_line=1, line_count=2) for key in self.FILES]
+        claims = [
+            call("claim_link", link="ui_call", file_id="website/remotes/a/index.js", line=2),
+            call("claim_link", link="fetch", file_id="website/remotes/a/store/useThing.js", line=1),
+            call("claim_link", link="route", file_id="api/Things.cs", line=2),
+        ]
+        model = ScriptedModel(Turn(calls=reads), Turn(calls=claims), Turn("final"))
+        events = []
+        self.assertEqual(run(model, "trace", None, events.append, sources=sources), "final")
+        self.assertEqual(model.requests[-1][1], [])
+        final_prompt = model.requests[-1][0][-1]["content"]
+        self.assertIn("All three links have accepted claims", final_prompt)
+        self.assertIn("route api/Things.cs:2", final_prompt)
+        self.assertEqual(sum(e["event"] == "link_claims_complete" for e in events), 1)
+        names = [tool["function"]["name"] for tool in model.requests[0][1]]
+        self.assertEqual(names, ["search_source", "read_source", "claim_link"])
+
+
+class AnswerRetryTests(TestCase):
+    def test_answer_retries_are_configurable(self):
+        sources = CommittedSources({"website/store.js": "one"})
+
+        def check(answer, reads):
+            return None if answer == "good" else ("Claims are still needed.", False)
+
+        for limit, turns, outcome in ((2, ["a", "b", "c"], "unverified_source_citations"),
+                                      (4, ["a", "b", "c", "d", "good"], None)):
+            model = ScriptedModel(*[Turn(text) for text in turns])
+            if outcome:
+                with self.assertRaises(RunError) as error:
+                    run(model, "trace", None, lambda _: None, sources=sources, check_source_answer=check,
+                        max_answer_retries=limit)
+                self.assertEqual(error.exception.code, outcome)
+            else:
+                self.assertEqual(run(model, "trace", None, lambda _: None, sources=sources,
+                                     check_source_answer=check, max_answer_retries=limit), "good")
+        with self.assertRaises(ValueError):
+            run(ScriptedModel(), "trace", None, lambda _: None, sources=sources, max_answer_retries=9)
+
+
+class CitationFormatTests(TestCase):
+    def test_backticked_paths_count_as_citations(self):
+        import website_read_only
+        for text in ("see remotes/books/index.js:20", "`remotes/books/index.js`:20",
+                     "remotes/books/index.js#L20", "remotes/books/index.js (line 20)"):
+            self.assertTrue(website_read_only.cites_line(text, "remotes/books/index.js", {20}), text)
+        self.assertFalse(website_read_only.cites_line("`remotes/books/index.js`:24", "remotes/books/index.js", {20}))

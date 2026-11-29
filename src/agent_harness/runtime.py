@@ -4,7 +4,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
-from .committed_sources import INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
+from .committed_sources import CLAIM, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
 class RunError(Exception):
@@ -86,6 +86,7 @@ def run(
     tool_limit: int | None = None,
     recovery_tool_limit: int = 0,
     on_exploration_exhausted: Callable[[list[dict], dict[str, set[int]], float], Turn | None] | None = None,
+    max_answer_retries: int = 2,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -150,6 +151,13 @@ def run(
             tools[-1] = {"type": "function", "function": READ_CANDIDATE}
         if sources.intent_search:
             tools[-2] = {"type": "function", "function": INTENT_SEARCH}
+        if sources.claim_links:
+            tools.append({"type": "function", "function": CLAIM})
+            messages[0]["content"] += (
+                " After reading the line for each link, call claim_link with its file ID and line: "
+                "ui_call for the screen calling its store, fetch for the store's HTTP request, and "
+                "route for the backend HTTP trigger. Answer after all three claims are accepted."
+            )
         messages[0]["content"] += (
             " Use search_source to find relevant committed files. "
             "Verify frontend and backend evidence and cite file IDs with line numbers. "
@@ -179,6 +187,8 @@ def run(
         tool_limit = 8 if sources is not None else 4
     elif type(tool_limit) is not int or not 1 <= tool_limit <= 32:
         raise ValueError("Tool limit must be between 1 and 32.")
+    if type(max_answer_retries) is not int or not 0 <= max_answer_retries <= 8:
+        raise ValueError("Answer retries must be between 0 and 8.")
     if type(recovery_tool_limit) is not int or not 0 <= recovery_tool_limit < tool_limit:
         raise ValueError("Recovery calls must be fewer than the tool limit.")
     if on_exploration_exhausted is not None and sources is None:
@@ -186,8 +196,8 @@ def run(
     # Exploration cannot spend the reserve. Recovery spends the reserve first, then exploration.
     exploration_limit = tool_limit - recovery_tool_limit
     recovery_attempts = 0
-    exploration_exhausted = budget_spent = False
-    turn_limit = tool_limit + 2
+    exploration_exhausted = budget_spent = claims_complete = False
+    turn_limit = tool_limit + 2 + max(0, max_answer_retries - 2)
     if on_exploration_exhausted is not None:
         # The dropped over-budget turn and the budget-spent transition do not count as turns.
         turn_limit += 2
@@ -203,7 +213,7 @@ def run(
                         "The tool budget is spent. Answer now from the observations above and cite "
                         "each link as file_id:line."
                     )})
-            answer_only = citation_only or evidence_finished or budget_spent or (
+            answer_only = citation_only or evidence_finished or budget_spent or claims_complete or (
                 bool(required_fixtures) and not pending and not pending_source_repos
             )
             if answer_only:
@@ -262,7 +272,7 @@ def run(
                     raise RunError("empty_response")
                 feedback = check_source_answer(turn.content, read_lines) if check_source_answer else None
                 if feedback is not None:
-                    if citation_retries >= 2:
+                    if citation_retries >= max_answer_retries:
                         raise RunError("unverified_source_citations")
                     citation_retries += 1
                     text, citation_only = feedback
@@ -312,6 +322,18 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
+                if name == "claim_link" and sources is not None and sources.claim_links:
+                    status = "invalid_arguments"
+                    try:
+                        accepted, reason = sources.claim(args, read_lines)
+                        status, decision = "ok", "allowed"
+                        source_range = {"link": args["link"], "claim": reason,
+                                        "claim_file": args["file_id"], "claim_line": args["line"]}
+                        # The reason names only the claim's own problem, never an expected line.
+                        result = (f"Claim accepted for {args['link']}." if accepted else
+                                  f"Claim rejected for {args['link']}: {reason}.")
+                    except ValueError:
+                        pass
                 if name in ("search_source", source_read_name) and sources is not None:
                     try:
                         if name == "read_candidate":
@@ -391,7 +413,7 @@ def run(
                     "tool", step=step, index=index,
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
-                        "read_source", "read_candidate",
+                        "read_source", "read_candidate", "claim_link",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),
@@ -406,6 +428,18 @@ def run(
                         f"Tool error: {status}" + (f". {hint}" if hint else "")
                     ),
                 })
+            if sources is not None and sources.claim_links and not claims_complete and (
+                len(sources.accepted_claims()) == 3
+            ):
+                claims_complete = True
+                event("link_claims_complete", step=step)
+                # Repeat the model's own accepted claims so the answer cites the verified lines.
+                claimed = "; ".join(f"{link} {key}:{line}" for link, (key, line) in sources.accepted_claims().items())
+                messages.append({"role": "user", "content": (
+                    "All three links have accepted claims: " + claimed + ". Answer now. Start with the three "
+                    "links, one per line, as ui_call: file_id:line, fetch: file_id:line, and route: "
+                    "file_id:line, using exactly these claims. Then give the requested names."
+                )})
             # After a read adds new lines, report which required links remain open so the
             # model keeps every link in view instead of answering after partial coverage.
             if source_progress is not None and sum(
