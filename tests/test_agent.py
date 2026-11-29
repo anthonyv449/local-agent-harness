@@ -1067,3 +1067,24 @@ class SamplingTests(TestCase):
         for bad in ({"num_ctx": 1024}, {"sampling": "hot"}):
             with self.assertRaises(ValueError):
                 OllamaModel(**bad)
+
+
+class UnreadClaimTests(TestCase):
+    def test_unread_claims_are_free_only_when_enabled(self):
+        files = {"website/remotes/a/index.js": "await store.loadThing(slug);"}
+        guess = call("claim_link", link="ui_call", file_id="website/remotes/a/index.js", line=1)
+        for free, outcome in ((False, "tool_limit"), (True, None)):
+            sources = CommittedSources(files, claim_links=True)
+            model = ScriptedModel(Turn(calls=[guess]), Turn(calls=[guess]), Turn(calls=[guess]),
+                                  Turn(calls=[guess]), Turn("answer"))
+            events = []
+            kwargs = dict(sources=sources, tool_limit=3, free_unread_claims=free)
+            if outcome:
+                with self.assertRaises(RunError) as error:
+                    run(model, "trace", None, events.append, **kwargs)
+                self.assertEqual(error.exception.code, outcome)
+            else:
+                self.assertEqual(run(model, "trace", None, events.append, **kwargs), "answer")
+                claims = [e for e in events if e.get("tool") == "claim_link"]
+                self.assertTrue(all(e["claim"] == "unread_line" and e.get("free") for e in claims))
+                self.assertEqual(len(claims), 4)

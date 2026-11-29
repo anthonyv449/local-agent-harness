@@ -113,6 +113,7 @@ def main():
     parser.add_argument("--claim-actions", action="store_true")
     parser.add_argument("--model", choices=tuple(APPROVED_MODELS), default=DEFAULT_MODEL)
     parser.add_argument("--think", choices=("on", "off"))
+    parser.add_argument("--free-unread-claims", action="store_true")
     parser.add_argument("--window-trail", type=int, choices=range(3, 11), default=5, metavar="{3..10}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
@@ -232,7 +233,7 @@ def main():
             "free_repeat_reads": args.free_repeat_reads, "search_guidance": args.search_guidance,
             "claim_progress": args.claim_progress, "window_trail": args.window_trail,
             "split_member_queries": args.split_member_queries, "claim_actions": args.claim_actions,
-            "think": args.think, "sampling": args.sampling,
+            "think": args.think, "sampling": args.sampling, "free_unread_claims": args.free_unread_claims,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
@@ -444,6 +445,7 @@ def main():
                 tool_limit=args.tool_budget, seconds=args.seconds,
                 recovery_tool_limit=args.recovery_budget, max_answer_retries=args.answer_retries,
                 free_repeat_reads=args.free_repeat_reads, search_guidance=args.search_guidance,
+                free_unread_claims=args.free_unread_claims,
                 on_exploration_exhausted=recover_missing_links if args.recover_missing_links else None,
             )
     except RunError:

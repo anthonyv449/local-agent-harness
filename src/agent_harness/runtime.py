@@ -89,6 +89,7 @@ def run(
     max_answer_retries: int = 2,
     free_repeat_reads: bool = False,
     search_guidance: bool = False,
+    free_unread_claims: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -347,9 +348,18 @@ def run(
                             else:
                                 attempts -= 1
                             reason, detail = "already_accepted", "That link is already accepted."
+                        elif reason == "unread_line" and free_unread_claims:
+                            # A claim on an unread line opens nothing, so it does not spend a call.
+                            # The turn limit still bounds repeated guesses.
+                            if spend_reserve:
+                                recovery_attempts -= 1
+                            else:
+                                attempts -= 1
                         status, decision = "ok", "allowed"
                         source_range = {"link": args["link"], "claim": reason,
-                                        "claim_file": args["file_id"], "claim_line": args["line"]}
+                                        "claim_file": args["file_id"], "claim_line": args["line"],
+                                        **({"free": True} if reason in ("already_accepted",) or (
+                                            reason == "unread_line" and free_unread_claims) else {})}
                         # The reason names only the claim's own problem, never an expected line.
                         result = (f"Claim for {args['link']} was already accepted. Claim the other links."
                                   if reason == "already_accepted" else

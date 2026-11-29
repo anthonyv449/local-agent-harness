@@ -61,9 +61,26 @@ Same model and the stage 1 configuration, with thinking on. Four settings change
 
 Thinking also changed sampling, context, cap, and deadline at once, so this stage cannot say which part caused the regression. It does show that turning thinking on is not a quick fix for Article's guessed claims.
 
+## Free unread claims and a larger budget (T041)
+
+`--free-unread-claims` rejects a claim on an unread line as before, with "Read that line before claiming it", but spends no call. The turn limit still bounds repeated guesses. Runs used the stage 1 configuration: Qwen3 8B, thinking off, 120 s, 1024-token cap, 4096 context, greedy sampling.
+
+| Run | Task | Links read | Claims accepted | Checks | Outcome |
+|---|---|---:|---|---:|---|
+| [Free unread claims](website-8b-unread-books.jsonl) | Books | 3/3 | all three | 8/8 | Answer, 26.9 s |
+| [Free unread claims](website-8b-unread-article.jsonl) | Article | 2/3 (UI, fetch) | ui_call, fetch | — | Tool limit, 51.6 s |
+| [+ 16-call budget](website-8b-budget16-books.jsonl) | Books | 3/3 | all three | 8/8 | Answer, 16.5 s |
+| [+ 16-call budget](website-8b-budget16-article.jsonl) | Article | 2/3 (UI, fetch) | ui_call, fetch | — | Empty response, 48.6 s |
+
+- **Free unread claims did not change Article.** Its trace matched stage 1 exactly. Its wasted calls were two shape-rejected guesses on lines it had read, plus two re-claims of the UI line, so no unread-line rejection occurred. Books passed again, now with its unread route claim free.
+- **A 16-call budget got Article past the fetch.** With four more calls it searched for the route, got one empty result, and opened `ArticleFunctions.cs` 19–27. The route trigger is on line 41. The model then returned an empty reply with no text and no tool call, which the harness treats as a fatal `empty_response`.
+
+Article now fails at the route step instead of the fetch step. Two things block it: route search lands on the wrong part of the file, and an empty reply ends the run rather than prompting a retry.
+
 ## Next comparisons
 
-- Reject claims on unread lines without spending a call, or cap guessed claims, since Article now spends its budget on them.
+- Treat an empty reply as a retry instead of a fatal error.
+- Point route searches at HTTP triggers, for example by turning on route enumeration for handler-intent searches in claim mode.
 - Keep thinking off for spec 003 runs. Revisit it later as a planning experiment, for example on recovery turns only.
 
 All 69 offline tests passed.
