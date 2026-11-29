@@ -85,6 +85,9 @@ These block every user story.
 - [x] T041 [US1] Refuse claims on unread lines without spending a call, and test a 16-call budget. Article now reaches the route step.
 - [x] T042 [US1] Retry once on an empty reply, and allow route enumeration for handler-intent searches in claim mode. Article hit the 120 s deadline with UI and fetch claimed.
 
+- [x] T043 [US1] Rerun Article with a 300 s deadline. Same decisions, tool limit at 30.6 s. The earlier deadline came from slow model calls, not agent behavior.
+- [ ] T044 [US1] Steer route searches to handler intent, and recheck Books.
+
 ### Checkpoint
 
 - [ ] T023 [US1] Run the best configuration on all five tasks twice and record SC-001 and SC-004 in docs/experiments/website-trace-checkpoint.md.

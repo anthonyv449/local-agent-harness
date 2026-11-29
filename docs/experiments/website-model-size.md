@@ -93,9 +93,23 @@ Same configuration as the 16-call budget runs, plus both flags.
 - Route enumeration never ran. It applies only to searches with handler intent, and the model never asked for that intent. Its route searches were literal, and it again opened `ArticleFunctions.cs` 19–27 instead of the trigger on line 41.
 - The run ended at the 120 s deadline during a further search. Under the agreed rule this is a deadline outcome, not an agent failure. Article now takes long enough on this hardware that 120 s, not the tool budget, decides where it stops.
 
+## 300 s deadline
+
+The T042 Article run was repeated with `--seconds 300` and nothing else changed.
+
+| Run | Task | Claims accepted | Outcome |
+|---|---|---|---|
+| [120 s](website-8b-routes-article.jsonl) | Article | ui_call, fetch | Deadline, 120.0 s |
+| [300 s](website-8b-300s-article.jsonl) | Article | ui_call, fetch | Tool limit, 30.6 s |
+
+The two runs made identical decisions: the same searches, reads, and claims, in the same order. They differ only in timing. In the 120 s run, four model calls (steps 8, 11, 15, and 17) took 10–22 s each. In the 300 s run the same calls, with the same prompt and output token counts, took about 1 s each. Something else was most likely using the GPU during the first run.
+
+So the 120 s deadline did not limit Article's agent behavior. The earlier note's reading that time decided where Article stops was wrong for this configuration. The tool budget is the real limit: Article spends its 16 calls without reaching the route trigger on line 41, because its route searches are literal and never use handler intent.
+
+This also shows that wall-clock time on this machine can vary about twentyfold for identical work. Deadline outcomes should stay separate from agent outcomes, and time is a poor basis for comparing strategies here.
+
 ## Next comparisons
 
-- Rerun Article with the 300 s deadline as a recorded condition, which is what `--seconds` was added for.
 - Steer route searches to handler intent, since enumeration only helps when the model asks for it.
 - Keep thinking off for spec 003 runs. Revisit it later as a planning experiment, for example on recovery turns only.
 
