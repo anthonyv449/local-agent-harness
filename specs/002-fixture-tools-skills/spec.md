@@ -1,5 +1,8 @@
 # Feature Specification — Fixture discovery and trusted skills
 
+**Feature Branch** `002-fixture-tools-skills`  
+**Status** Implemented and verified. See the [discovery benchmark](../../docs/experiments/fixture-discovery-v1.md).
+
 ## User Scenarios & Testing
 
 ### User Story 1 — Discover available fixtures
