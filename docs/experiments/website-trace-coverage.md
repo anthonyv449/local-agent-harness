@@ -35,7 +35,7 @@ No condition completed a verified trace.
 
 - The wider lead-in did what it targeted on Article. The store window grew from 21–29 to 18–29 and covered the fetch on line 20, while route recovery still opened line 41. Article went from 1/3 to 2/3. On Books it changed the model's early searches, five of six came back empty, and the run hit the tool limit before route recovery. Books fell from 2/3 to 1/3.
 - The checklist changed behavior. The model opened index.js in both Books checklist runs, which no earlier native run had done. Both index.js windows ended at line 24, one line short of the UI anchor on line 25. The trailing edge of a window can miss a link just as the leading edge did on Article.
-- The checklist also removed the route. Handler recovery runs only after the harness rejects an answer. With the checklist the model kept searching and reading instead of answering, so it used the eight-call tool budget before any rejection and route recovery never ran. The checklist and the existing recovery path compete for the same budget.
+- The checklist also removed the route. Handler recovery runs only after the harness rejects an answer. With the checklist the model kept searching and reading instead of answering, so it used most of the eight-call budget first. On Article route recovery never ran. On Books it was requested, but the tool limit came before its read. The checklist and the existing recovery path compete for the same budget. The [tool budget](website-tool-budget.md) rerun confirms this.
 - Combining both changes was worse than either alone. The Article run wandered across Article.js and the store, read none of the anchors, and ended at the generation limit.
 
 ## Limits

@@ -10,34 +10,13 @@ from agent_harness.committed_sources import INTENT_SEARCH, READ, READ_CANDIDATE,
 from agent_harness.ollama import OllamaModel, request
 from agent_harness.runtime import RunError, Turn, run
 
-FRONT_COMMIT = "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91"
-API_COMMIT = "e5ab641ca461aff4d019f3d967abd5f69d4da85b"
-TASK = (
-    "Trace the website's Books React screen to the Azure Functions handler that supplies its books. "
-    "Give the component, the frontend store and request path, and the backend HTTP method, "
-    "route template and handler name. Cite the committed UI, store, and API lines. "
-    'Start with search_source({"query":"Books"}). Verify the relevant excerpts before answering.'
+from website_tasks import (
+    API_COMMIT, FRONT_COMMIT, PILOT_API_FILES, PILOT_WEBSITE_FILES, SHARED_API_FILES,
+    SHARED_WEBSITE_FILES, TASKS, grade_control,
 )
 
-
-BOOKS_LINKS = (
-    ("UI call into the store", "website/remotes/books/index.js", {25, 29}),
-    ("frontend HTTP request", "website/remotes/books/store/useBookStore.js", {13}),
-    ("backend route and handler", "api/BooksFunctions.cs", {45}),
-)
-
-
-ARTICLE_TASK = (
-    "Trace the website's individual Article React screen to its Azure Functions handler. "
-    "Give the component, frontend store and request path, backend HTTP method, route template, "
-    "and handler name. Cite the committed UI call, fetch call, and API trigger. "
-    'Start with search_source({"query":"Article"}). Verify the relevant excerpts before answering.'
-)
-ARTICLE_LINKS = (
-    ("UI call into the store", "website/remotes/writings/Article.js", {19}),
-    ("frontend HTTP request", "website/remotes/writings/store/useArticleStore.js", {20}),
-    ("backend route and handler", "api/ArticleFunctions.cs", {41}),
-)
+BOOKS_LINKS = TASKS["books"].links
+TASK = TASKS["books"].question
 
 
 def cites_line(
@@ -112,7 +91,10 @@ def main():
     parser.add_argument("--rank-search-hits", action="store_true")
     parser.add_argument("--intent-search", action="store_true")
     parser.add_argument("--check-source-citations", action="store_true")
-    parser.add_argument("--task", choices=("books", "article"), default="books")
+    parser.add_argument("--task", choices=tuple(TASKS), default="books")
+    parser.add_argument("--shared-allowlist", action="store_true")
+    parser.add_argument("--trace-out", type=Path)
+    parser.add_argument("--tool-budget", type=int, choices=range(1, 33), default=8, metavar="{1..32}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
     parser.add_argument("--match-first", action="store_true")
@@ -141,8 +123,16 @@ def main():
         parser.error("Candidate reads require native intent search.")
     if args.evidence_control and args.task != "books":
         parser.error("Preselected excerpts are available only for the Books control.")
-    task_text, links = (TASK, BOOKS_LINKS) if args.task == "books" else (ARTICLE_TASK, ARTICLE_LINKS)
-    additional = ("remotes/writings/Article.js",) if args.task == "article" else ()
+    task = TASKS[args.task]
+    task_text, links = task.question, task.links
+    if task.role != "tuning" and not args.shared_allowlist:
+        parser.error("Held-out and control tasks run only with the shared allowlist.")
+    if args.link_checklist and not links:
+        parser.error("The control task has no links for a checklist.")
+    if args.shared_allowlist:
+        website_files, api_files = SHARED_WEBSITE_FILES, SHARED_API_FILES
+    else:
+        website_files, api_files = PILOT_WEBSITE_FILES + task.pilot_extra, PILOT_API_FILES
     if args.evidence_control and any((args.require_repository_reads, args.focus_read_after_search,
                                       args.structured_read_recovery, args.check_source_citations)):
         parser.error("Source tool policies apply only to native tool runs.")
@@ -150,16 +140,19 @@ def main():
     if args.structured_read_recovery and not args.require_repository_reads:
         parser.error("Structured read recovery needs required repository reads.")
 
+    trace = args.trace_out.open("w", encoding="utf-8", newline="\n") if args.trace_out else None
+
     def record(event):
-        print(json.dumps(event), flush=True)
+        line = json.dumps(event)
+        print(line, flush=True)
+        if trace is not None:
+            trace.write(line + "\n")
+            trace.flush()
 
     try:
         sources = CommittedSources.load({
-            "website": (args.frontend, FRONT_COMMIT, (
-                "remotes/books/index.js", "remotes/books/store/useBookStore.js",
-                "ui-kit/src/hooks/useEnv.js", "remotes/writings/store/useArticleStore.js",
-            ) + additional),
-            "api": (args.api, API_COMMIT, ("BooksFunctions.cs", "ArticleFunctions.cs", "host.json")),
+            "website": (args.frontend, FRONT_COMMIT, website_files),
+            "api": (args.api, API_COMMIT, api_files),
         }, rank_search_hits=args.rank_search_hits, intent_search=args.intent_search,
             candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes,
             window_lead=args.window_lead)
@@ -172,7 +165,8 @@ def main():
         record({"event": "setup_failure", "code": getattr(error, "code", type(error).__name__)})
         return 1
 
-    record({"event": "pilot", "task": args.task, "model": model.name, "digest": digest, "runtime": version,
+    record({"event": "pilot", "task": args.task, "task_role": task.role,
+            "allowlist": "shared" if args.shared_allowlist else "pilot", "model": model.name, "digest": digest, "runtime": version,
             "options": model.options, "commits": {"website": FRONT_COMMIT, "api": API_COMMIT},
             "mode": "evidence_control" if args.evidence_control else "native_tools",
             "require_repository_reads": args.require_repository_reads,
@@ -183,7 +177,8 @@ def main():
             "constrain_candidates": args.constrain_candidates, "match_first": args.match_first,
             "handler_intent_recovery": args.handler_intent_recovery,
             "handler_query": args.handler_query, "enumerate_routes": args.enumerate_routes,
-            "link_checklist": args.link_checklist, "window_lead": args.window_lead})
+            "link_checklist": args.link_checklist, "window_lead": args.window_lead,
+            "tool_budget": args.tool_budget})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
 
     def available_read_tool() -> dict:
@@ -220,6 +215,8 @@ def main():
 
     def verify_source_answer(answer: str, reads: dict[str, set[int]]) -> tuple[str, bool] | None:
         nonlocal handler_needed
+        if not links:
+            return None
         _, path, expected = links[-1]
         handler_needed = not (expected & reads.get(path, set()))
         return check_citations(answer, reads, links)
@@ -254,7 +251,7 @@ def main():
             handler_attempted = True
             metrics = {}
             if args.handler_query == "task-keyword":
-                query = args.task.title()
+                query = task.keyword
             else:
                 selection = model.chat(
                     [*messages, {"role": "user", "content": (
@@ -313,7 +310,7 @@ def main():
             )
             answer = run(model, task, None, record)
         else:
-            required = frozenset({"website", "api"}) if args.require_repository_reads else frozenset()
+            required = task.required_repos if args.require_repository_reads else frozenset()
             answer = run(
                 HandlerFollowup() if args.handler_intent_recovery else model,
                 task_text, None, record, sources=sources, required_source_repos=required,
@@ -323,25 +320,25 @@ def main():
                 select_source_action=select_source_action if args.check_source_citations else None,
                 check_source_answer=verify_source_answer if args.check_source_citations else None,
                 source_progress=(lambda reads: link_progress(reads, links)) if args.link_checklist else None,
+                tool_limit=args.tool_budget,
             )
     except RunError:
         return 1
     # Score presence of the facts and verified anchor lines separately.
-    component, store, path, handler = (
-        ("Books", "useBookStore", "/books", "SearchBooks") if args.task == "books"
-        else ("Article", "useArticleStore", "/articles/", "GetArticles")
-    )
-    facts = {
-        "component": bool(re.search(r"\b" + re.escape(component) + r"\b", answer)),
-        "store": store in answer,
-        "client_path": path in answer,
-        "http_method": bool(re.search(r"\bGET\b", answer, flags=re.I)),
-        "handler": handler in answer,
-    }
-    facts.update({
-        f"{name}_anchor": cites_line(answer, file_id.split("/", 1)[1], expected)
-        for name, (_, file_id, expected) in zip(("ui", "store", "api"), links)
-    })
+    if not links:
+        facts = grade_control(answer)
+    else:
+        facts = {
+            "component": bool(re.search(r"\b" + re.escape(task.facts["component"]) + r"\b", answer)),
+            "store": task.facts["store"] in answer,
+            "client_path": task.facts["client_path"] in answer,
+            "http_method": bool(re.search(r"\b" + task.method + r"\b", answer, flags=re.I)),
+            "handler": task.facts["handler"] in answer,
+        }
+        facts.update({
+            f"{name}_anchor": cites_line(answer, file_id.split("/", 1)[1], expected)
+            for name, (_, file_id, expected) in zip(("ui", "store", "api"), links)
+        })
     record({"event": "checks", **facts})
     # The answer is reviewed directly. Persistent trace contains metadata and checks only.
     print(answer, file=sys.stderr)

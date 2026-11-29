@@ -1,0 +1,30 @@
+{"event": "pilot", "task": "books", "task_role": "tuning", "allowlist": "shared", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 1024, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}, "mode": "native_tools", "require_repository_reads": true, "focus_read_after_search": false, "structured_read_recovery": true, "rank_search_hits": false, "intent_search": true, "check_source_citations": true, "candidate_reads": true, "constrain_candidates": true, "match_first": true, "handler_intent_recovery": true, "handler_query": "task-keyword", "enumerate_routes": true, "link_checklist": false, "window_lead": 3}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 1, "load_duration": 4706800, "prompt_eval_count": 347, "prompt_eval_duration": 500145000, "eval_count": 81, "eval_duration": 1226664000, "total_duration": 1738832000}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1191}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 1, "index": 1, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 1, "index": 2, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 2, "load_duration": 4207800, "prompt_eval_count": 947, "prompt_eval_duration": 1642754000, "eval_count": 439, "eval_duration": 7083982000, "total_duration": 8739868200}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "source_evidence_retry", "step": 2, "missing": 2}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "source_read_focus", "step": 3}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "structured_source_read_requested", "step": 3}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 3, "load_duration": 4240600, "prompt_eval_count": 1124, "prompt_eval_duration": 195312000, "eval_count": 20, "eval_duration": 378794000, "total_duration": 638188300}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 3, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 659, "redirected_from": "previous", "file_id": "website/remotes/books/store/useBookStore.js", "first_line": 9, "last_line": 17}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 4, "load_duration": 5248800, "prompt_eval_count": 1639, "prompt_eval_duration": 19214000, "eval_count": 28, "eval_duration": 448922000, "total_duration": 583987700}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 4, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 619, "redirected_from": "next", "file_id": "api/BooksFunctions.cs", "first_line": 55, "last_line": 63}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 5, "load_duration": 5225300, "prompt_eval_count": 1848, "prompt_eval_duration": 1360600000, "eval_count": 417, "eval_duration": 7161639000, "total_duration": 8539279500}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "source_citation_retry", "step": 5, "citation_only": false}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "structured_source_action_requested", "step": 6}
+{"event": "handler_intent_recovery_requested"}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 6}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 6, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 95}
+{"event": "handler_candidate_followup", "candidate_count": 1}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 7, "load_duration": 4238200, "prompt_eval_count": 1709, "prompt_eval_duration": 3452363000, "eval_count": 12, "eval_duration": 227118000, "total_duration": 3791208800}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 7, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 545, "file_id": "api/BooksFunctions.cs", "first_line": 43, "last_line": 49}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 8, "load_duration": 5272800, "prompt_eval_count": 2168, "prompt_eval_duration": 25000000, "eval_count": 309, "eval_duration": 5388517000, "total_duration": 5559458200}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "source_citation_retry", "step": 8, "citation_only": false}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "structured_source_action_requested", "step": 9}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 9, "load_duration": 4717100, "prompt_eval_count": 1982, "prompt_eval_duration": 2099494000, "eval_count": 28, "eval_duration": 528635000, "total_duration": 2765248600}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "tool", "step": 9, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "inference", "step": 10, "load_duration": 4715400, "prompt_eval_count": 2301, "prompt_eval_duration": 1268082000, "eval_count": 472, "eval_duration": 8345320000, "total_duration": 9760568400}
+{"run_id": "e21f4ba10b124351a95ed70d9a5caa0b", "event": "finish", "outcome": "unverified_source_citations", "elapsed_s": 42.171999999991385}

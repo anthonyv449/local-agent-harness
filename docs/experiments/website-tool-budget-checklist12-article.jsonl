@@ -1,0 +1,38 @@
+{"event": "pilot", "task": "article", "task_role": "tuning", "allowlist": "pilot", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 1024, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}, "mode": "native_tools", "require_repository_reads": true, "focus_read_after_search": false, "structured_read_recovery": true, "rank_search_hits": false, "intent_search": true, "check_source_citations": true, "candidate_reads": true, "constrain_candidates": true, "match_first": true, "handler_intent_recovery": true, "handler_query": "task-keyword", "enumerate_routes": true, "link_checklist": true, "window_lead": 3, "tool_budget": 12}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 1, "load_duration": 4722900, "prompt_eval_count": 344, "prompt_eval_duration": 500752000, "eval_count": 26, "eval_duration": 384492000, "total_duration": 897161900}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 1115}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 2, "load_duration": 4761600, "prompt_eval_count": 861, "prompt_eval_duration": 1248783000, "eval_count": 28, "eval_duration": 431919000, "total_duration": 1693189900}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 2, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 196, "file_id": "website/remotes/writings/Article.js", "first_line": 117, "last_line": 120}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_progress", "step": 2}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 3, "load_duration": 4259000, "prompt_eval_count": 1010, "prompt_eval_duration": 590559000, "eval_count": 28, "eval_duration": 436378000, "total_duration": 1039836000}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 3, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 602}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 4, "load_duration": 4806600, "prompt_eval_count": 1248, "prompt_eval_duration": 3332844000, "eval_count": 26, "eval_duration": 407304000, "total_duration": 3787336600}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 4, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 924}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 5, "load_duration": 4285500, "prompt_eval_count": 1600, "prompt_eval_duration": 4514941000, "eval_count": 29, "eval_duration": 468882000, "total_duration": 5085409300}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 5, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 814, "redirected_from": "next", "file_id": "website/remotes/writings/store/useArticleStore.js", "first_line": 17, "last_line": 25}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_progress", "step": 5}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 6, "load_duration": 5381800, "prompt_eval_count": 1911, "prompt_eval_duration": 1994079000, "eval_count": 28, "eval_duration": 463448000, "total_duration": 2474989300}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 6, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 605}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 7, "load_duration": 5757500, "prompt_eval_count": 2155, "prompt_eval_duration": 9223877000, "eval_count": 27, "eval_duration": 453754000, "total_duration": 9755010600}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 7, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 124}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 8, "load_duration": 4725500, "prompt_eval_count": 2244, "prompt_eval_duration": 9891195000, "eval_count": 29, "eval_duration": 488246000, "total_duration": 10461292600}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 8, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 541, "redirected_from": "next", "file_id": "api/ArticleFunctions.cs", "first_line": 19, "last_line": 27}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_progress", "step": 8}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 9, "load_duration": 5262300, "prompt_eval_count": 2479, "prompt_eval_duration": 1992796000, "eval_count": 27, "eval_duration": 459789000, "total_duration": 2475754700}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 9, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 10, "load_duration": 4252500, "prompt_eval_count": 2521, "prompt_eval_duration": 218976000, "eval_count": 376, "eval_duration": 6705512000, "total_duration": 6946550600}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_citation_retry", "step": 10, "citation_only": false}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "structured_source_action_requested", "step": 11}
+{"event": "handler_intent_recovery_requested"}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 11}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 11, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 571}
+{"event": "handler_candidate_followup", "candidate_count": 5}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 12, "load_duration": 4832500, "prompt_eval_count": 2469, "prompt_eval_duration": 11961015000, "eval_count": 13, "eval_duration": 256481000, "total_duration": 12321461900}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 12, "index": 0, "tool": "read_candidate", "decision": "allowed", "status": "ok", "bytes": 493, "file_id": "api/ArticleFunctions.cs", "first_line": 39, "last_line": 45}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_progress", "step": 12}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 13, "load_duration": 4195400, "prompt_eval_count": 3033, "prompt_eval_duration": 17600298000, "eval_count": 28, "eval_duration": 489317000, "total_duration": 18216122400}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "tool", "step": 13, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 605}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "inference", "step": 14, "load_duration": 5234600, "prompt_eval_count": 3277, "prompt_eval_duration": 20049490000, "eval_count": 241, "eval_duration": 4449371000, "total_duration": 24646553700}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "source_citation_retry", "step": 14, "citation_only": false}
+{"run_id": "57cbf0e48f22421486287a4f254cf4a5", "event": "finish", "outcome": "turn_limit", "elapsed_s": 99.84399999999732}

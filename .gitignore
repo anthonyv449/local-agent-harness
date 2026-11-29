@@ -33,3 +33,5 @@ build/
 !docs/experiments/website-handler-intent-*.jsonl
 !docs/experiments/website-route-enumeration-*.jsonl
 !docs/experiments/website-trace-coverage-*.jsonl
+!docs/experiments/website-shared-allowlist-*.jsonl
+!docs/experiments/website-tool-budget-*.jsonl

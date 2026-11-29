@@ -81,6 +81,7 @@ def run(
     select_source_action: Callable[[list[dict], float], Turn] | None = None,
     check_source_answer: Callable[[str, dict[str, set[int]]], tuple[str, bool] | None] | None = None,
     source_progress: Callable[[dict[str, set[int]]], str | None] | None = None,
+    tool_limit: int | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -170,7 +171,10 @@ def run(
     read_succeeded = evidence_finished = focus_next = False
     event("start", model=model.name, tools_enabled=bool(tools), deadline_s=seconds,
           required_fixture_count=len(pending), skill=skill[0] if skill else None)
-    tool_limit = 8 if sources is not None else 4
+    if tool_limit is None:
+        tool_limit = 8 if sources is not None else 4
+    elif type(tool_limit) is not int or not 1 <= tool_limit <= 32:
+        raise ValueError("Tool limit must be between 1 and 32.")
     turn_limit = tool_limit + 2
     try:
         for step in range(1, turn_limit + 1):
