@@ -81,7 +81,8 @@ These block every user story.
 - [x] T037 [US1] Add approved-model selection with pinned digests and a thinking setting, and run stage 1: Qwen3 8B without thinking.
 - [x] T038 [US1] Decide whether the Books fetch link also accepts the URL line, `useBookStore.js:12`. Decision 2026-11-29: yes. The fetch link is the store line that builds the request URL or sends it, for every task.
 - [x] T040 [US1] Make re-claiming an accepted link free under `--free-repeat-reads`.
-- [ ] T039 [US1] Stage 2: Qwen3 8B with thinking on.
+- [x] T039 [US1] Stage 2: Qwen3 8B with thinking on. Result: slower on both tasks and worse on Article. Thinking stays off for spec 003.
+- [ ] T041 [US1] Stop Article's guessed claims from spending its budget, for example by refusing claims on unread lines without a call.
 
 ### Checkpoint
 

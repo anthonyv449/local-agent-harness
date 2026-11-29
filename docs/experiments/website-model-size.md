@@ -42,9 +42,28 @@ Ollama placed the model fully on the GPU at 5.6 GiB.
 
 **Article got worse with free repeat claims.** In stage 1 the re-claim of the UI line was answered "accepted", and the model moved on to the store. Now the answer is "already accepted", and the model responds by guessing fetch and route claims on lines it has not read. Five guesses were rejected, each spending a call, and it ran out before reaching the fetch. The repeat run matched exactly, so this is a real effect of the change, not noise.
 
+## Stage 2: thinking on
+
+Same model and the stage 1 configuration, with thinking on. Four settings changed with it and are recorded as part of the condition: a 300 s deadline, a 2048-token generation cap because reasoning counts against it, an 8192-token context, and Qwen's published thinking-mode sampling (temperature 0.6, top-p 0.95, top-k 20) with the seed still fixed. The model stayed fully on the GPU at 6.2 GiB. Only the length of the reasoning was recorded.
+
+| Run | Task | Links read | Checks | Outcome | Turns | Generated tokens | Reasoning chars |
+|---|---|---:|---:|---|---:|---:|---:|
+| [8B, no thinking](website-8b-nothink-books.jsonl) | Books | 3/3 | 8/8 under the T038 anchor | Answer, 26.9 s | 9 | 358 | — |
+| [8B, thinking](website-8b-think-books.jsonl) | Books | 3/3 | 8/8 | Answer, 133.7 s | 9 | 4,121 | 14,709 |
+| [8B, no thinking](website-8b-nothink-article.jsonl) | Article | 2/3 (UI, fetch) | — | Tool limit, 51.6 s | 13 | 390 | — |
+| [8B, thinking](website-8b-think-article.jsonl) | Article | 1/3 (UI) | — | Turn limit, 287.0 s | 16 | 9,002 | 34,088 |
+
+**Thinking did not help on this benchmark.**
+
+- Books passed, but took five times as long and generated eleven times as many tokens. It also tried to claim all three links before reading any of them, which wasted three calls that the no-thinking run did not spend.
+- Article did worse than without thinking. It claimed the UI call, then made six rejected fetch and route guesses, several on lines it had not read, and ended at the turn limit after 287 s, close to the new 300 s deadline.
+- Each thinking turn produced about 2,000 characters of reasoning and took around 20 s. That cost is per turn, so it grows with every step an agent takes.
+
+Thinking also changed sampling, context, cap, and deadline at once, so this stage cannot say which part caused the regression. It does show that turning thinking on is not a quick fix for Article's guessed claims.
+
 ## Next comparisons
 
 - Reject claims on unread lines without spending a call, or cap guessed claims, since Article now spends its budget on them.
-- Stage 2: the same model with thinking on, with a longer deadline and generation cap recorded as part of that condition.
+- Keep thinking off for spec 003 runs. Revisit it later as a planning experiment, for example on recovery turns only.
 
 All 69 offline tests passed.
