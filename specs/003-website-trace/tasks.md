@@ -75,7 +75,7 @@ These block every user story.
 - [x] T032 [US1] Align the Article and Books task prompts. Done 2026-11-29. Article still makes no claims.
 - [x] T034 [US1] Inspect one Article run's early answers locally, without committing them, to find out why it never calls claim_link.
 - [x] T035 [US1] Add `--split-member-queries` and compare it with and without claim progress on Article.
-- [ ] T036 [US1] After a rejected claim, require a search or read before another answer, and show claim progress only after both repositories are open.
+- [x] T036 [US1] After an early answer, require a structured search, read, or claim, and show claim progress only after both repositories are open. Result: worse on both tasks. Kept off.
 - [x] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call. Decision 2026-11-29: it does not. The grader is unchanged and the claim check now rejects lines whose only store use is `getState()`.
 
 ### Checkpoint

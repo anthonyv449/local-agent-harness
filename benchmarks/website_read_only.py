@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from agent_harness.committed_sources import (
-    INTENT_SEARCH, LINK_KINDS, READ, READ_CANDIDATE, SEARCH, CommittedSources,
+    CLAIM, INTENT_SEARCH, LINK_KINDS, READ, READ_CANDIDATE, SEARCH, CommittedSources,
 )
 from agent_harness.ollama import OllamaModel, request
 from agent_harness.runtime import RunError, Turn, run
@@ -108,6 +108,7 @@ def main():
     parser.add_argument("--search-guidance", action="store_true")
     parser.add_argument("--claim-progress", action="store_true")
     parser.add_argument("--split-member-queries", action="store_true")
+    parser.add_argument("--claim-actions", action="store_true")
     parser.add_argument("--window-trail", type=int, choices=range(3, 11), default=5, metavar="{3..10}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
@@ -129,6 +130,8 @@ def main():
         parser.error("Free repeat reads need constrained candidates.")
     if args.split_member_queries and not args.intent_search:
         parser.error("Member query splitting applies to intent search.")
+    if args.claim_actions and not args.claim_links:
+        parser.error("Claim actions need link claims.")
     if args.claim_progress and not args.claim_links:
         parser.error("Claim progress needs link claims.")
     if args.window_trail != 5 and not args.intent_search:
@@ -220,7 +223,7 @@ def main():
             "claim_links": args.claim_links, "answer_retries": args.answer_retries,
             "free_repeat_reads": args.free_repeat_reads, "search_guidance": args.search_guidance,
             "claim_progress": args.claim_progress, "window_trail": args.window_trail,
-            "split_member_queries": args.split_member_queries,
+            "split_member_queries": args.split_member_queries, "claim_actions": args.claim_actions,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
@@ -318,19 +321,22 @@ def main():
                 "name": {"type": "string", "enum": [tool["name"]]},
                 "arguments": tool["parameters"],
             }, "required": ["name", "arguments"], "additionalProperties": False}
-            for tool in (available_read_tool(), search)
+            for tool in (available_read_tool(), search, *((CLAIM,) if args.claim_links else ()))
         ]}
         selection = model.chat(
             [*messages, {"role": "user", "content": (
                 "Choose one action to find the missing link. Read a relevant candidate range, "
-                "or search for a better identifier. Output only the structured action."
+                "search for a better identifier"
+                + (", or claim a link whose line you have read" if args.claim_links else "")
+                + ". Output only the structured action."
             )}], [], timeout, response_schema=schema,
         )
         try:
             action = json.loads(selection.content)
         except (ValueError, RecursionError):
             raise RunError("malformed_source_action") from None
-        if not isinstance(action, dict) or action.get("name") not in (read_tool["name"], "search_source"):
+        allowed = (read_tool["name"], "search_source", *(("claim_link",) if args.claim_links else ()))
+        if not isinstance(action, dict) or action.get("name") not in allowed:
             raise RunError("malformed_source_action")
         return Turn(calls=[{"function": action}], metrics=selection.metrics, recovery=True)
 
@@ -349,7 +355,8 @@ def main():
         # Not grader-assisted: reports only the model's own accepted claims.
         accepted = sources.accepted_claims()
         missing = [kind for kind in LINK_KINDS if kind not in accepted]
-        if not missing:
+        # Wait until both repositories have been opened, so progress does not cut exploration short.
+        if not missing or not {key.split("/", 1)[0] for key in reads} >= {"website", "api"}:
             return ""
         return ("Accepted claims so far: " + (", ".join(accepted) or "none") + ". Still unclaimed: "
                 + ", ".join(missing) + ". If a line you have read is one of these links, claim it now.")
@@ -418,7 +425,9 @@ def main():
                 focus_read_after_search=args.focus_read_after_search,
                 select_source_read=select_source_read if args.structured_read_recovery else None,
                 constrain_candidates=args.constrain_candidates, match_first=args.match_first,
-                select_source_action=select_source_action if args.check_source_citations else None,
+                # In claim mode the action step uses no grader lines: handler recovery stays off.
+                select_source_action=(select_source_action
+                                      if args.check_source_citations or args.claim_actions else None),
                 check_source_answer=(verify_source_answer if args.check_source_citations
                                      else claim_feedback if args.claim_links else None),
                 source_progress=((lambda reads: link_progress(reads, links)) if args.link_checklist

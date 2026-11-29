@@ -43,3 +43,4 @@ build/
 !docs/experiments/website-window-edges-*.jsonl
 !docs/experiments/website-aligned-prompt-*.jsonl
 !docs/experiments/website-member-query-*.jsonl
+!docs/experiments/website-claim-actions-*.jsonl
