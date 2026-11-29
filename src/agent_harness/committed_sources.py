@@ -42,8 +42,10 @@ LINK_KINDS = ("ui_call", "fetch", "route")
 CLAIM = {
     "name": "claim_link",
     "description": (
-        "Claim one trace link after reading its line: ui_call is the screen calling its store, "
-        "fetch is the store's HTTP request, route is the backend HTTP trigger."
+        "Claim one trace link after reading its line. ui_call: a line in the screen file where the "
+        "component or its route loader calls the store, such as store.loadThings() or useThingStore(), "
+        "not the line that declares the component or loader. fetch: the store line that sends the "
+        "HTTP request, such as fetch(...). route: the backend HttpTrigger line with its Route."
     ),
     "parameters": {
         "type": "object",
@@ -108,7 +110,7 @@ class CommittedSources:
     def accepted_claims(self) -> dict[str, tuple[str, int]]:
         return dict(self._claims)
 
-    def claim(self, args: object, observed: dict[str, set[int]]) -> tuple[bool, str]:
+    def claim(self, args: object, observed: dict[str, set[int]]) -> tuple[bool, str, str]:
         """Accept a link claim if its line was read in this run and has the link's shape."""
         if not self.claim_links or not isinstance(args, dict) or set(args) != {"link", "file_id", "line"}:
             raise ValueError("Invalid claim arguments.")
@@ -116,22 +118,35 @@ class CommittedSources:
         if link not in LINK_KINDS or not isinstance(key, str) or type(line) is not int:
             raise ValueError("Invalid claim arguments.")
         if key not in self._files:
-            return False, "unknown_file"
+            return False, "unknown_file", "That file ID is not in the approved catalog."
         if line not in observed.get(key, set()):
-            return False, "unread_line"
+            return False, "unread_line", "Read that line before claiming it."
         text, repo = self._files[key][line - 1], key.split("/", 1)[0]
+        # Hints describe only the claimed line's own shape, never where the right line is.
+        hint = ""
         if link == "route":
-            shaped = repo == "api" and bool(_ROUTE.search(text))
+            if repo != "api":
+                hint = "A route link must be in the API repository."
+            elif not _ROUTE.search(text):
+                hint = "That line has no HttpTrigger attribute with a Route."
         elif link == "fetch":
-            shaped = repo == "website" and bool(_REQUEST.search(text))
-        else:
-            in_store = "/store/" in key or "/stores/" in key
-            shaped = (repo == "website" and not in_store and bool(_CALL.search(text))
-                      and not _REQUEST.search(text) and not _DECLARATION.search(text))
-        if not shaped:
-            return False, "shape_mismatch"
+            if repo != "website":
+                hint = "A fetch link must be in the website repository."
+            elif not _REQUEST.search(text):
+                hint = "That line sends no HTTP request such as fetch(...)."
+        elif repo != "website" or "/store/" in key or "/stores/" in key:
+            hint = "A ui_call link must be in a screen file, not the API or a store file."
+        elif _DECLARATION.search(text):
+            hint = ("That line declares a component, loader, or import. Claim the line inside it "
+                    "that calls the store.")
+        elif _REQUEST.search(text):
+            hint = "That line sends a request. Claim it as fetch, or claim the screen's call to the store."
+        elif not _CALL.search(text):
+            hint = "That line makes no call. Claim the line where the screen or its loader calls the store."
+        if hint:
+            return False, "shape_mismatch", hint
         self._claims[link] = (key, line)
-        return True, "accepted"
+        return True, "accepted", ""
 
     def candidate_ids(self) -> tuple[str, ...]:
         return tuple(self._candidates)

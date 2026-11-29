@@ -154,9 +154,11 @@ def run(
         if sources.claim_links:
             tools.append({"type": "function", "function": CLAIM})
             messages[0]["content"] += (
-                " After reading the line for each link, call claim_link with its file ID and line: "
-                "ui_call for the screen calling its store, fetch for the store's HTTP request, and "
-                "route for the backend HTTP trigger. Answer after all three claims are accepted."
+                " After reading the line for each link, call claim_link with its file ID and line. "
+                "ui_call is the line in the screen file where the component or its route loader calls "
+                "the store, not the line that declares the component or loader. fetch is the store "
+                "line that sends the HTTP request. route is the backend HttpTrigger line. "
+                "Claim each link as soon as you have read it. Answer after all three claims are accepted."
             )
         messages[0]["content"] += (
             " Use search_source to find relevant committed files. "
@@ -325,13 +327,13 @@ def run(
                 if name == "claim_link" and sources is not None and sources.claim_links:
                     status = "invalid_arguments"
                     try:
-                        accepted, reason = sources.claim(args, read_lines)
+                        accepted, reason, detail = sources.claim(args, read_lines)
                         status, decision = "ok", "allowed"
                         source_range = {"link": args["link"], "claim": reason,
                                         "claim_file": args["file_id"], "claim_line": args["line"]}
                         # The reason names only the claim's own problem, never an expected line.
                         result = (f"Claim accepted for {args['link']}." if accepted else
-                                  f"Claim rejected for {args['link']}: {reason}.")
+                                  f"Claim rejected for {args['link']}: {reason}. {detail}")
                     except ValueError:
                         pass
                 if name in ("search_source", source_read_name) and sources is not None:

@@ -63,6 +63,8 @@ These block every user story.
 
 - [x] T029 [US1] Add `--answer-retries N` (default 2) and record it in the pilot event.
 
+- [x] T030 [US1] Clarify the ui_call wording in the claim tool and system prompt, and return plain shape hints that never name expected lines.
+
 ### Read windows
 
 - [ ] T020 [US1] Add a separate trailing-context setting to src/agent_harness/committed_sources.py and `--window-trail N` to benchmarks/website_read_only.py. Default 5.

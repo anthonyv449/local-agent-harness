@@ -845,6 +845,11 @@ class LinkClaimTests(TestCase):
         for args, observed, reason in cases:
             self.assertEqual(sources.claim(args, observed)[1], reason, args)
         self.assertEqual(set(sources.accepted_claims()), {"ui_call", "fetch", "route"})
+        declaration = sources.claim({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 3},
+                                    everything)
+        self.assertIn("declares", declaration[2])
+        for _, _, hint in (declaration,):
+            self.assertNotRegex(hint, r"\d")
         for bad in ({"link": "ui", "file_id": "x", "line": 1}, {"link": "fetch", "file_id": "x"},
                     {"link": "fetch", "file_id": "x", "line": "2"}):
             with self.assertRaises(ValueError):
@@ -861,7 +866,8 @@ class LinkClaimTests(TestCase):
         events = []
         run(model, "trace", None, events.append, sources=sources)
         observation = model.requests[1][0][-1]
-        self.assertEqual(observation["content"], "Claim rejected for route: unread_line.")
+        self.assertEqual(observation["content"],
+                         "Claim rejected for route: unread_line. Read that line before claiming it.")
         tool = next(e for e in events if e["event"] == "tool")
         self.assertEqual((tool["tool"], tool["claim"]), ("claim_link", "unread_line"))
 
