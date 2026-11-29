@@ -72,8 +72,9 @@ These block every user story.
 - [x] T022 [US1] Compare a symmetric window on Books and Article in docs/experiments/website-window-edges.md.
 
 - [x] T031 [US1] Add `--free-repeat-reads`, `--search-guidance`, and `--claim-progress` and compare them on Article.
-- [ ] T032 [US1] Find out why Article never calls claim_link. Start by aligning the Article and Books task prompts.
-- [ ] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call, before rerunning window comparisons.
+- [x] T032 [US1] Align the Article and Books task prompts. Done 2026-11-29. Article still makes no claims.
+- [ ] T034 [US1] Inspect one Article run's early answers locally, without committing them, to find out why it never calls claim_link.
+- [x] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call. Decision 2026-11-29: it does not. The grader is unchanged and the claim check now rejects lines whose only store use is `getState()`.
 
 ### Checkpoint
 

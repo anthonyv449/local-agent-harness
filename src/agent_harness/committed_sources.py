@@ -66,6 +66,8 @@ _DECLARATION = re.compile(
     r"^\s*(?:import\b|export\s+(?:default\s+)?(?:function|class)\b|function\b|class\b"
     r"|(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*(?:async\s*)?(?:\(|function\b|[\w$]+\s*=>))"
 )
+# A line whose only store use is getState() reads the store without calling an action (decision T033).
+_STATE_ONLY = re.compile(r"\.getState\s*\(\s*\)\s*;?\s*$")
 _ROUTE = re.compile(r"\[\s*HttpTrigger\s*\(.*\bRoute\s*=", re.I)
 TOOLS = [{"type": "function", "function": definition} for definition in (SEARCH, READ)]
 INTENT_SEARCH = {
@@ -147,6 +149,9 @@ class CommittedSources:
             hint = "That line sends a request. Claim it as fetch, or claim the screen's call to the store."
         elif not _CALL.search(text):
             hint = "That line makes no call. Claim the line where the screen or its loader calls the store."
+        elif _STATE_ONLY.search(text):
+            hint = ("That line only reads the store's state. Claim the line that calls a store action "
+                    "or the store hook.")
         if hint:
             return False, "shape_mismatch", hint
         self._claims[link] = (key, line)

@@ -29,6 +29,20 @@ Spec 003, after the [link claims](website-link-claims.md) wording change and tas
 - **The symmetric window traded one Books link for another.** With a 6/6 window, Books read all three links and claimed all three. Its accepted UI claim was `index.js:18`, `const bookStore = useBookStore.getState();`. That line calls the store, so the shape check accepted it, but it is not one of the expected anchors (20, 25, 29), so 7 of 8 checks passed. The expected anchors were not changed after this result. Whether line 18 should count is left for review, because changing the grader after seeing an answer is how the Books anchor gap was found, and it should be decided before more runs rather than after.
 - On Article the wider window reached the same UI read with far fewer calls (22.2 s), then spent its remaining calls on four empty searches.
 
+## Decision and prompt alignment
+
+- **T033.** A loader line whose only store use is `getState()`, such as Books `index.js:18`, does not count as the UI call. Decided 2026-11-29 by the project owner. The grader anchors are unchanged. The claim check now rejects such lines with "That line only reads the store's state. Claim the line that calls a store action or the store hook." All expected lines in all five tasks still pass the check.
+- **T032.** The Article task now uses the same wording as Books: trace the screen "to the Azure Functions handler that supplies its article" and "cite the committed UI, store, and API lines." The old wording is kept in a comment in `benchmarks/website_tasks.py`. Article runs before this date used the old prompt.
+
+| Run | Task | Links read | Claim attempts | Outcome |
+|---|---|---:|---:|---|
+| [Aligned prompt](website-aligned-prompt-books.jsonl) | Books | 3/3 | 4 | Answer, 8/8 checks, 51.5 s |
+| [Aligned prompt](website-aligned-prompt-article.jsonl) | Article | 1/3 (UI) | 0 | Deadline (`model_timeout`), 120.0 s |
+
+Books, whose prompt did not change, passed again with the same claims. Article still made no claim attempts. It answered early three times, received the claim feedback each time, and responded with more searches, five of them for nearly identical results. This is the first website run to end at the 120 s deadline. Under the agreed rule it is recorded as a deadline outcome, not an agent failure, and the deadline stays at 120 s.
+
+Prompt wording does not explain why Article never claims. The traces record metadata only, so they cannot show what the model wrote instead. The next step needs the model's early answer text for one Article run, inspected locally and not committed, as the constitution requires.
+
 ## Status against spec 003
 
 - Books passes with no grader assistance and repeats exactly, using the wording-only configuration.
@@ -36,8 +50,7 @@ Spec 003, after the [link claims](website-link-claims.md) wording change and tas
 
 ## Next comparisons
 
-- Find out why Article never calls `claim_link`. The Article task text asks to "cite the committed UI call, fetch call, and API trigger" while Books asks to "cite the committed UI, store, and API lines". Aligning the two prompts is the first test.
+- Inspect one Article run's early answers locally to see why it never calls `claim_link`.
 - Give the store-to-request step its own guidance, since Article never followed `loadArticle` into the store.
-- Decide whether a store `getState()` call in a loader counts as the UI call before rerunning windows.
 
 All 65 offline tests passed. CLI defaults are unchanged.

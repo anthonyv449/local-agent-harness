@@ -971,3 +971,16 @@ class WindowTrailTests(TestCase):
         self.assertIn("candidate lines 22-30", wide_result)
         with self.assertRaises(ValueError):
             CommittedSources({}, window_trail=11)
+
+
+class StoreStateClaimTests(TestCase):
+    def test_get_state_alone_is_not_a_ui_call(self):
+        files = {"website/remotes/a/index.js": "const store = useThingStore.getState();\n"
+                                                "useThingStore.getState().loadThings();"}
+        sources = CommittedSources(files, claim_links=True)
+        seen = {"website/remotes/a/index.js": {1, 2}}
+        reading = sources.claim({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 1}, seen)
+        self.assertEqual(reading[1], "shape_mismatch")
+        self.assertIn("only reads", reading[2])
+        calling = sources.claim({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 2}, seen)
+        self.assertEqual(calling[1], "accepted")

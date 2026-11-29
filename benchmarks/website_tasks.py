@@ -75,10 +75,13 @@ TASKS = {
     ),
     "article": Task(
         "article", "tuning",
-        "Trace the website's individual Article React screen to its Azure Functions handler. "
-        "Give the component, frontend store and request path, backend HTTP method, route template, "
-        "and handler name. Cite the committed UI call, fetch call, and API trigger. "
-        'Start with search_source({"query":"Article"}). Verify the relevant excerpts before answering.',
+        # Aligned with the Books wording on 2026-11-29 (task T032). Earlier Article runs used:
+        # "...to its Azure Functions handler. Give the component, frontend store and request path,
+        # backend HTTP method, route template, and handler name. Cite the committed UI call,
+        # fetch call, and API trigger."
+        "Trace the website's individual Article React screen to the Azure Functions handler that "
+        "supplies its article. "
+        + _TRACE + 'Start with search_source({"query":"Article"}). Verify the relevant excerpts before answering.',
         "Article",
         _links(("website/remotes/writings/Article.js", {19}),
                ("website/remotes/writings/store/useArticleStore.js", {20}),

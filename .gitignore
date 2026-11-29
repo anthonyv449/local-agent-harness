@@ -41,3 +41,4 @@ build/
 !docs/experiments/website-article-search-*.jsonl
 !docs/experiments/website-claim-progress-*.jsonl
 !docs/experiments/website-window-edges-*.jsonl
+!docs/experiments/website-aligned-prompt-*.jsonl
