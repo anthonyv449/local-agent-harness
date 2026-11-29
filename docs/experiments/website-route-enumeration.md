@@ -12,3 +12,5 @@ Enumeration recovered the Article backend link without opening more files outsid
 The scanner handles explicit Azure Functions C# route attributes in the supplied catalog. These two tasks do not establish broader C# or framework coverage. Reproduce with the handler recovery benchmark and add --handler-query task-keyword --enumerate-routes. The option is experimental and the CLI defaults stayed the same.
 
 [Books trace](website-route-enumeration-books.jsonl) · [Article trace](website-route-enumeration-article.jsonl). All 44 offline tests passed.
+
+A later rerun reproduced both traces exactly. See the [trace coverage](website-trace-coverage.md) note.

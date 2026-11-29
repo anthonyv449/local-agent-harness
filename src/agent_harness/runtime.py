@@ -80,6 +80,7 @@ def run(
     match_first: bool = False,
     select_source_action: Callable[[list[dict], float], Turn] | None = None,
     check_source_answer: Callable[[str, dict[str, set[int]]], tuple[str, bool] | None] | None = None,
+    source_progress: Callable[[dict[str, set[int]]], str | None] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -127,7 +128,7 @@ def run(
         )
     if sources is None and any((
         required_source_repos, focus_read_after_search, select_source_read,
-        select_source_action, check_source_answer,
+        select_source_action, check_source_answer, source_progress,
     )):
         raise ValueError("Source policies need source tools.")
     if (constrain_candidates or match_first) and (sources is None or not sources.candidate_reads):
@@ -244,6 +245,7 @@ def run(
             messages.append({
                 "role": "assistant", "content": turn.content, "tool_calls": turn.calls
             })
+            lines_before = sum(len(lines) for lines in read_lines.values())
             for index, call in enumerate(turn.calls):
                 remaining()
                 attempts += 1
@@ -354,6 +356,15 @@ def run(
                         f"Tool error: {status}" + (f". {hint}" if hint else "")
                     ),
                 })
+            # After a read adds new lines, report which required links remain open so the
+            # model keeps every link in view instead of answering after partial coverage.
+            if source_progress is not None and sum(
+                len(lines) for lines in read_lines.values()
+            ) > lines_before:
+                progress = source_progress(read_lines)
+                if progress:
+                    event("source_progress", step=step)
+                    messages.append({"role": "user", "content": progress})
         raise RunError("turn_limit")
     except RunError as error:
         event("finish", outcome=error.code, elapsed_s=monotonic() - started)

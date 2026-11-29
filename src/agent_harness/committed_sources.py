@@ -56,7 +56,7 @@ class CommittedSources:
     def __init__(
         self, files: dict[str, str], *, rank_search_hits: bool = False,
         intent_search: bool = False, candidate_reads: bool = False,
-        enumerate_routes: bool = False,
+        enumerate_routes: bool = False, window_lead: int = 3,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -65,6 +65,11 @@ class CommittedSources:
         self.intent_search = intent_search
         self.candidate_reads = candidate_reads
         self.enumerate_routes = enumerate_routes
+        # Lines shown before a search hit. Calls that build a request often sit a few
+        # lines above the identifier that matched, so a wider lead-in is opt-in.
+        if not 1 <= window_lead <= 10:
+            raise ValueError("Window lead must be between 1 and 10 lines.")
+        self.window_lead = window_lead
         self._candidates: dict[str, tuple[str, int, int]] = {}
 
     def reset_candidates(self) -> None:
@@ -120,7 +125,7 @@ class CommittedSources:
     def load(
         cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
-        enumerate_routes: bool = False,
+        enumerate_routes: bool = False, window_lead: int = 3,
     ):
         git = shutil.which("git")
         if git is None:
@@ -141,7 +146,8 @@ class CommittedSources:
                 blob = subprocess.run([*command, "blob", ref], **options).stdout
                 files[f"{repo}/{path}"] = blob.decode("utf-8-sig")
         return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
-                   candidate_reads=candidate_reads, enumerate_routes=enumerate_routes)
+                   candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
+                   window_lead=window_lead)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):
@@ -245,7 +251,7 @@ class CommittedSources:
         for _, key, hits in chosen:
             selected = []
             for _, _, number in hits:
-                start, end = max(1, number - 3), min(len(self._files[key]), number + 5)
+                start, end = max(1, number - self.window_lead), min(len(self._files[key]), number + 5)
                 if any(start <= old_end and end >= old_start for _, old_start, old_end in selected):
                     continue
                 selected.append((number, start, end))

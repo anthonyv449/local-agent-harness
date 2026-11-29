@@ -85,6 +85,20 @@ def check_citations(
         feedback += " Observed citation anchors: " + "; ".join(observed_cites) + "."
     return feedback, not missing_reads
 
+
+def link_progress(reads: dict[str, set[int]], links=BOOKS_LINKS) -> str:
+    # Grader-assisted: whether a read covered an anchor comes from the expected lines.
+    # Only link labels reach the model, never unread file IDs or line numbers.
+    done = [label for label, path, expected in links if reads.get(path, set()) & expected]
+    open_links = [label for label, _, _ in links if label not in done]
+    if not open_links:
+        return ("Link checklist: every required link now has source evidence. "
+                "Answer with all three links and cite each as file_id:line.")
+    return ("Link checklist. Read so far: " + (", ".join(done) or "none")
+            + ". Still missing source evidence for: " + ", ".join(open_links)
+            + ". Search or read for the missing links before answering.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frontend", type=Path, required=True)
@@ -105,7 +119,14 @@ def main():
     parser.add_argument("--handler-intent-recovery", action="store_true")
     parser.add_argument("--handler-query", choices=("model", "task-keyword"), default="model")
     parser.add_argument("--enumerate-routes", action="store_true")
+    parser.add_argument("--link-checklist", action="store_true")
+    parser.add_argument("--window-lead", type=int, choices=range(3, 11), default=3,
+                        metavar="{3..10}")
     args = parser.parse_args()
+    if args.link_checklist and not args.check_source_citations:
+        parser.error("The link checklist needs citation checks.")
+    if args.window_lead != 3 and not args.intent_search:
+        parser.error("Window lead applies to intent search windows.")
     if args.enumerate_routes and not args.handler_intent_recovery:
         parser.error("Route enumeration applies to handler-intent recovery.")
     if args.handler_query != "model" and not args.handler_intent_recovery:
@@ -140,7 +161,8 @@ def main():
             ) + additional),
             "api": (args.api, API_COMMIT, ("BooksFunctions.cs", "ArticleFunctions.cs", "host.json")),
         }, rank_search_hits=args.rank_search_hits, intent_search=args.intent_search,
-            candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes)
+            candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes,
+            window_lead=args.window_lead)
         model = OllamaModel(num_predict=args.generation_cap)
         digest = model.verify_local_model(10)
         version = request("/api/version", 10)["version"]
@@ -160,7 +182,8 @@ def main():
             "check_source_citations": args.check_source_citations, "candidate_reads": args.candidate_reads,
             "constrain_candidates": args.constrain_candidates, "match_first": args.match_first,
             "handler_intent_recovery": args.handler_intent_recovery,
-            "handler_query": args.handler_query, "enumerate_routes": args.enumerate_routes})
+            "handler_query": args.handler_query, "enumerate_routes": args.enumerate_routes,
+            "link_checklist": args.link_checklist, "window_lead": args.window_lead})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
 
     def available_read_tool() -> dict:
@@ -299,6 +322,7 @@ def main():
                 constrain_candidates=args.constrain_candidates, match_first=args.match_first,
                 select_source_action=select_source_action if args.check_source_citations else None,
                 check_source_answer=verify_source_answer if args.check_source_citations else None,
+                source_progress=(lambda reads: link_progress(reads, links)) if args.link_checklist else None,
             )
     except RunError:
         return 1

@@ -63,3 +63,5 @@ Add `--constrain-candidates` to offer only issued IDs in the candidate-selection
 Add `--match-first` to open a candidate's match window before either adjacent window. When the model requests an adjacent window first, the harness opens the match window and reports the redirect. A later request can open the adjacent window. Both calls count against the normal tool budget.
 
 Add `--handler-intent-recovery` with constrained candidates and citation checks to test targeted recovery for an unread backend route. The model chooses a short search term. The harness applies handler intent and limits the follow-up read selection to newly returned windows containing a route declaration.
+
+Add `--link-checklist` with citation checks to report, after each read that adds lines, which required links still lack source evidence. Only link labels are shown. Add `--window-lead N` with intent search to show N lines (3 to 10, default 3) before each search hit. See [trace coverage](docs/experiments/website-trace-coverage.md) for measured effects. Both options are opt-in.

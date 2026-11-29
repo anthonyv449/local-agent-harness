@@ -32,3 +32,4 @@ build/
 !docs/experiments/website-match-first-*.jsonl
 !docs/experiments/website-handler-intent-*.jsonl
 !docs/experiments/website-route-enumeration-*.jsonl
+!docs/experiments/website-trace-coverage-*.jsonl

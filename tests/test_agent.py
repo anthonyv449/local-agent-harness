@@ -454,6 +454,43 @@ class CommittedSourceTests(TestCase):
         with self.assertRaises(PermissionError):
             sources.resolve_candidate({"candidate_id": "C1"})
 
+    def test_window_lead_widens_only_the_lines_before_a_hit(self):
+        lines = [f"line {n}" for n in range(1, 41)]
+        lines[19] = 'fetch(withApiPath("/articles/" + slug));'
+        lines[23] = "loadArticle(slug);"
+        text = "\n".join(lines)
+        default = CommittedSources({"website/a.js": text}, intent_search=True, candidate_reads=True)
+        wide = CommittedSources({"website/a.js": text}, intent_search=True, candidate_reads=True,
+                                window_lead=6)
+        self.assertIn("candidate lines 21-29", default.call("search_source", {"query": "loadArticle"}))
+        self.assertIn("candidate lines 18-29", wide.call("search_source", {"query": "loadArticle"}))
+        with self.assertRaises(ValueError):
+            CommittedSources({}, window_lead=0)
+
+    def test_source_progress_follows_new_reads_only(self):
+        sources = CommittedSources({"website/store.js": "one\ntwo\nthree"})
+        model = ScriptedModel(
+            Turn(calls=[call("read_source", file_id="website/store.js", start_line=1, line_count=2)]),
+            Turn(calls=[call("search_source", query="three")]),
+            Turn(calls=[call("read_source", file_id="website/store.js", start_line=1, line_count=2)]),
+            Turn("done"),
+        )
+        seen = []
+
+        def progress(read_lines):
+            seen.append({key: set(lines) for key, lines in read_lines.items()})
+            return "Still missing: backend route."
+
+        events = []
+        self.assertEqual(run(model, "trace", None, events.append, sources=sources,
+                             source_progress=progress), "done")
+        self.assertEqual(seen, [{"website/store.js": {1, 2}}])
+        self.assertEqual(sum(e["event"] == "source_progress" for e in events), 1)
+        self.assertEqual(model.requests[1][0][-1],
+                         {"role": "user", "content": "Still missing: backend route."})
+        with self.assertRaises(ValueError):
+            run(model, "trace", None, events.append, source_progress=progress)
+
     def test_candidate_read_counts_only_actual_observed_lines(self):
         sources = CommittedSources(
             {"api/Books.cs": '\n[Function("Books")]\n[HttpTrigger("get", Route = "books")]'},
