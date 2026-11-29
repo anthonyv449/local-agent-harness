@@ -56,6 +56,20 @@ CLAIM = {
         "required": ["link", "file_id", "line"], "additionalProperties": False,
     },
 }
+CLAIM_MISSING = {
+    "name": "claim_missing_link",
+    "description": (
+        "Declare that a screen has no backend route, after claiming its fetch. Accepted only when the "
+        "claimed fetch loads from the site host rather than calling the API."
+    ),
+    "parameters": {
+        "type": "object", "properties": {"link": {"type": "string", "enum": ["route"]}},
+        "required": ["link"], "additionalProperties": False,
+    },
+}
+MISSING = ("none", 0)
+_API_REQUEST = re.compile(r"\bwithApiPath\s*\(")
+_HOST_REQUEST = re.compile(r"\bwithHostPath\s*\(")
 # Shape checks use only the claimed line, never expected answers.
 _REQUEST = re.compile(r"\b(?:fetch|axios(?:\.\w+)?|withApiPath|withHostPath)\s*\(")
 # A call such as store.load(x), useStore(), or loadArticles(). Keywords like async and if are not calls.
@@ -89,7 +103,7 @@ class CommittedSources:
         intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
         window_trail: int = 5, split_member_queries: bool = False, route_hint: bool = False,
-        chain_check: bool = False,
+        chain_check: bool = False, allow_missing_links: bool = False,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -116,6 +130,9 @@ class CommittedSources:
         if chain_check and not claim_links:
             raise ValueError("The chain check needs link claims.")
         self.chain_check = chain_check
+        if allow_missing_links and not claim_links:
+            raise ValueError("Missing links need link claims.")
+        self.allow_missing_links = allow_missing_links
         self._claims: dict[str, tuple[str, int]] = {}
         self._candidates: dict[str, tuple[str, int, int]] = {}
 
@@ -171,6 +188,28 @@ class CommittedSources:
             if chain:
                 return False, "chain_mismatch", chain
         self._claims[link] = (key, line)
+        return True, "accepted", ""
+
+    def missing_route_possible(self) -> bool:
+        """True once the accepted fetch loads from the site host rather than the API."""
+        fetch = self._claims.get("fetch")
+        if not self.allow_missing_links or fetch is None or fetch == MISSING:
+            return False
+        text = self._files[fetch[0]][fetch[1] - 1]
+        return bool(_HOST_REQUEST.search(text)) and not _API_REQUEST.search(text)
+
+    def claim_missing(self, args: object) -> tuple[bool, str, str]:
+        """Accept a missing route only when the accepted fetch does not call the API."""
+        if not self.allow_missing_links or args != {"link": "route"}:
+            raise ValueError("Invalid missing-link arguments.")
+        fetch = self._claims.get("fetch")
+        if fetch is None or fetch == MISSING:
+            return False, "needs_fetch", "Claim the screen's fetch first."
+        text = self._files[fetch[0]][fetch[1] - 1]
+        if _API_REQUEST.search(text) or not _HOST_REQUEST.search(text):
+            return False, "calls_api", ("The accepted fetch calls the API, so a backend route exists. "
+                                        "Find and claim it.")
+        self._claims["route"] = MISSING
         return True, "accepted", ""
 
     def _called_method(self, key: str, line: int) -> str:
@@ -262,7 +301,7 @@ class CommittedSources:
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
         window_trail: int = 5, split_member_queries: bool = False, route_hint: bool = False,
-        chain_check: bool = False,
+        chain_check: bool = False, allow_missing_links: bool = False,
     ):
         git = shutil.which("git")
         if git is None:
@@ -286,7 +325,7 @@ class CommittedSources:
                    candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
                    window_lead=window_lead, claim_links=claim_links, window_trail=window_trail,
                    split_member_queries=split_member_queries, route_hint=route_hint,
-                   chain_check=chain_check)
+                   chain_check=chain_check, allow_missing_links=allow_missing_links)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):

@@ -4,7 +4,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
-from .committed_sources import CLAIM, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
+from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
 class RunError(Exception):
@@ -91,6 +91,7 @@ def run(
     search_guidance: bool = False,
     free_unread_claims: bool = False,
     retry_empty_reply: bool = False,
+    free_rejected_repeats: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -198,6 +199,8 @@ def run(
 
     citation_retries = 0
     empty_retry_used = False
+    rejected_claims: dict[tuple, str] = {}
+    missing_offered = False
     citation_only = structured_action_pending = False
     attempts = consecutive_failures = 0
     read_succeeded = evidence_finished = focus_next = False
@@ -351,7 +354,31 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
-                if name == "claim_link" and sources is not None and sources.claim_links:
+                if name == "claim_missing_link" and sources is not None and sources.allow_missing_links:
+                    status = "invalid_arguments"
+                    try:
+                        accepted, reason, detail = sources.claim_missing(args)
+                        status, decision = "ok", "allowed"
+                        source_range = {"link": "route", "claim": reason, "missing": True}
+                        result = ("Accepted: the route is missing." if accepted else
+                                  f"Missing route rejected: {detail}")
+                    except ValueError:
+                        pass
+                prior_rejection = (
+                    rejected_claims.get((args.get("link"), args.get("file_id"), args.get("line")))
+                    if free_rejected_repeats and name == "claim_link" and isinstance(args, dict) else None
+                )
+                if prior_rejection is not None:
+                    # The same rejected claim again changes nothing, so it does not spend a call.
+                    if spend_reserve:
+                        recovery_attempts -= 1
+                    else:
+                        attempts -= 1
+                    status, decision = "ok", "allowed"
+                    source_range = {"link": args.get("link"), "claim": "repeat_rejected", "free": True,
+                                    "claim_file": args.get("file_id"), "claim_line": args.get("line")}
+                    result = f"That exact claim was already rejected: {prior_rejection} Claim a different line."
+                elif name == "claim_link" and sources is not None and sources.claim_links:
                     status = "invalid_arguments"
                     try:
                         repeat = (isinstance(args, dict) and isinstance(args.get("link"), str)
@@ -378,6 +405,10 @@ def run(
                                         **({"free": True} if reason in ("already_accepted",) or (
                                             reason == "unread_line" and free_unread_claims) else {})}
                         # The reason names only the claim's own problem, never an expected line.
+                        # Remember only rejections that later reads or claims cannot change.
+                        if not accepted and reason in ("shape_mismatch", "unknown_file"):
+                            rejected_claims[(args["link"], args["file_id"], args["line"])] = (
+                                f"{reason}. {detail}".strip())
                         result = (f"Claim for {args['link']} was already accepted. Claim the other links."
                                   if reason == "already_accepted" else
                                   f"Claim accepted for {args['link']}." if accepted else
@@ -470,7 +501,7 @@ def run(
                     "tool", step=step, index=index,
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
-                        "read_source", "read_candidate", "claim_link",
+                        "read_source", "read_candidate", "claim_link", "claim_missing_link",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),
@@ -485,20 +516,42 @@ def run(
                         f"Tool error: {status}" + (f". {hint}" if hint else "")
                     ),
                 })
+            # Offer the missing-route claim only once it can apply, so API-backed tasks see the
+            # same tools and prompt as without this option.
+            if sources is not None and not missing_offered and sources.missing_route_possible():
+                missing_offered = True
+                tools.append({"type": "function", "function": CLAIM_MISSING})
+                event("missing_route_offered", step=step)
+                messages.append({"role": "user", "content": (
+                    "The accepted fetch loads from the site host, not the API. If no backend route "
+                    "serves this screen, call claim_missing_link with link route instead of claiming one."
+                )})
             if sources is not None and sources.claim_links and not claims_complete and (
                 len(sources.accepted_claims()) == 3
             ):
                 claims_complete = True
                 event("link_claims_complete", step=step)
                 # Repeat the model's own accepted claims so the answer cites the verified lines.
-                claimed = "; ".join(f"{link} {key}:{line}" for link, (key, line) in sources.accepted_claims().items())
-                messages.append({"role": "user", "content": (
-                    "All three links have accepted claims: " + claimed + ". Answer now. Start with the three "
-                    "links, one per line, as ui_call: file_id:line, fetch: file_id:line, and route: "
-                    "file_id:line, using exactly these claims. Then list each of these on its own line, "
-                    "using names from the source you read: component, store, request path, HTTP method, "
-                    "route template, handler name."
-                )})
+                accepted = sources.accepted_claims()
+                no_route = accepted.get("route") == MISSING
+                claimed = "; ".join(f"{link} {key}:{line}" for link, (key, line) in accepted.items()
+                                    if (key, line) != MISSING)
+                if no_route:
+                    messages.append({"role": "user", "content": (
+                        "The UI call and fetch have accepted claims: " + claimed + ", and the route is "
+                        "accepted as missing. Answer now. Start with ui_call: file_id:line and fetch: "
+                        "file_id:line using exactly these claims, then route: none. Then give the component, "
+                        "the store and the request, and state that no Azure Functions handler serves this "
+                        "screen."
+                    )})
+                else:
+                    messages.append({"role": "user", "content": (
+                        "All three links have accepted claims: " + claimed + ". Answer now. Start with the "
+                        "three links, one per line, as ui_call: file_id:line, fetch: file_id:line, and route: "
+                        "file_id:line, using exactly these claims. Then list each of these on its own line, "
+                        "using names from the source you read: component, store, request path, HTTP method, "
+                        "route template, handler name."
+                    )})
             # After a read adds new lines, report which required links remain open so the
             # model keeps every link in view instead of answering after partial coverage.
             if source_progress is not None and sum(

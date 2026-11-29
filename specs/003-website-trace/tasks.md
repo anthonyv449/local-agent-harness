@@ -91,8 +91,8 @@ These block every user story.
 ### Checkpoint
 
 - [x] T023 [US1] Run the best configuration on all five tasks twice and record SC-001 and SC-004 in docs/experiments/website-trace-checkpoint.md. Books, Article, and Writings list pass twice. Article viewed and the no-backend control fail.
-- [ ] T045 [US1] Let a claim state that a link does not exist, accepted only with checkable evidence, so the no-backend control can pass.
-- [ ] T046 [US1] Refuse an identical repeat of a rejected claim without spending a call.
+- [x] T045 [US1] Let a claim state that a link does not exist, accepted only with checkable evidence, so the no-backend control can pass. The control passes twice.
+- [x] T046 [US1] Refuse an identical repeat of a rejected claim without spending a call. Article viewed now claims its route. Not yet repeated on all tasks.
 
 ## Phase 5 — User Story 3: compare strategies under identical conditions (P2)
 

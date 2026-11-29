@@ -47,3 +47,5 @@ build/
 !docs/experiments/website-8b-*.jsonl
 !docs/experiments/website-8b-*.jsonl
 !docs/experiments/website-checkpoint-*.jsonl
+!docs/experiments/website-missing-dynamic-*.jsonl
+!docs/experiments/website-rejected-repeats-*.jsonl

@@ -117,6 +117,8 @@ def main():
     parser.add_argument("--retry-empty", action="store_true")
     parser.add_argument("--route-hint", action="store_true")
     parser.add_argument("--chain-check", action="store_true")
+    parser.add_argument("--allow-missing-links", action="store_true")
+    parser.add_argument("--free-rejected-repeats", action="store_true")
     parser.add_argument("--window-trail", type=int, choices=range(3, 11), default=5, metavar="{3..10}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
@@ -140,6 +142,8 @@ def main():
         parser.error("Member query splitting applies to intent search.")
     if args.route_hint and not (args.claim_links and args.enumerate_routes):
         parser.error("The route hint needs link claims and route enumeration.")
+    if (args.allow_missing_links or args.free_rejected_repeats) and not args.claim_links:
+        parser.error("Missing links and free rejected repeats need link claims.")
     if args.chain_check and not args.claim_links:
         parser.error("The chain check needs link claims.")
     if args.claim_actions and not args.claim_links:
@@ -209,7 +213,7 @@ def main():
             candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes,
             window_lead=args.window_lead, claim_links=args.claim_links, window_trail=args.window_trail,
             split_member_queries=args.split_member_queries, route_hint=args.route_hint,
-            chain_check=args.chain_check)
+            chain_check=args.chain_check, allow_missing_links=args.allow_missing_links)
         think = None if args.think is None else args.think == "on"
         model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think,
                             num_ctx=args.num_ctx, sampling=args.sampling)
@@ -244,6 +248,8 @@ def main():
             "split_member_queries": args.split_member_queries, "claim_actions": args.claim_actions,
             "think": args.think, "sampling": args.sampling, "free_unread_claims": args.free_unread_claims,
             "retry_empty": args.retry_empty, "route_hint": args.route_hint, "chain_check": args.chain_check,
+            "allow_missing_links": args.allow_missing_links,
+            "free_rejected_repeats": args.free_rejected_repeats,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
@@ -456,6 +462,7 @@ def main():
                 recovery_tool_limit=args.recovery_budget, max_answer_retries=args.answer_retries,
                 free_repeat_reads=args.free_repeat_reads, search_guidance=args.search_guidance,
                 free_unread_claims=args.free_unread_claims, retry_empty_reply=args.retry_empty,
+                free_rejected_repeats=args.free_rejected_repeats,
                 on_exploration_exhausted=recover_missing_links if args.recover_missing_links else None,
             )
     except RunError:

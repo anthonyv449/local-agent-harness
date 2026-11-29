@@ -22,7 +22,7 @@ class ScriptedModel:
         self.requests = []
 
     def chat(self, messages, tools, timeout):
-        self.requests.append((list(messages), tools))
+        self.requests.append((list(messages), list(tools)))
         turn = next(self.turns)
         if isinstance(turn, RunError):
             raise turn
@@ -1174,3 +1174,88 @@ class ChainCheckTests(TestCase):
         plain = CommittedSources(self.FILES, claim_links=True)
         self.claim(plain, "ui_call", "website/remotes/a/index.js", 1)
         self.assertEqual(self.claim(plain, "fetch", store, 3)[1], "accepted")
+
+
+class MissingLinkTests(TestCase):
+    FILES = {"website/remotes/r/index.js": "  return fetchThing();",
+             "website/remotes/r/store/useThing.js": 'const res = await fetch(withHostPath("/thing.md"));',
+             "website/remotes/a/store/useApi.js": 'const res = await fetch(withApiPath("/things"));'}
+
+    def test_missing_route_needs_a_host_path_fetch(self):
+        seen = {key: {1} for key in self.FILES}
+        sources = CommittedSources(self.FILES, claim_links=True, allow_missing_links=True)
+        self.assertEqual(sources.claim_missing({"link": "route"})[1], "needs_fetch")
+        sources.claim({"link": "fetch", "file_id": "website/remotes/a/store/useApi.js", "line": 1}, seen)
+        self.assertEqual(sources.claim_missing({"link": "route"})[1], "calls_api")
+        sources.claim({"link": "fetch", "file_id": "website/remotes/r/store/useThing.js", "line": 1}, seen)
+        self.assertEqual(sources.claim_missing({"link": "route"})[1], "accepted")
+        with self.assertRaises(ValueError):
+            sources.claim_missing({"link": "fetch"})
+        with self.assertRaises(ValueError):
+            CommittedSources(self.FILES, claim_links=True).claim_missing({"link": "route"})
+
+    def test_control_run_completes_with_a_missing_route(self):
+        sources = CommittedSources(self.FILES, claim_links=True, allow_missing_links=True)
+        model = ScriptedModel(
+            Turn(calls=[call("read_source", file_id=key, start_line=1, line_count=1)
+                        for key in ("website/remotes/r/index.js", "website/remotes/r/store/useThing.js")]),
+            Turn(calls=[call("claim_link", link="ui_call", file_id="website/remotes/r/index.js", line=1),
+                        call("claim_link", link="fetch", file_id="website/remotes/r/store/useThing.js", line=1)]),
+            Turn(calls=[call("claim_missing_link", link="route")]),
+            Turn("final"),
+        )
+        self.assertEqual(run(model, "trace", None, lambda _: None, sources=sources), "final")
+        prompt = model.requests[-1][0][-1]["content"]
+        self.assertIn("route is accepted as missing", prompt)
+        self.assertNotIn("none:0", prompt)
+        self.assertEqual(model.requests[-1][1], [])
+        first_tools = [tool["function"]["name"] for tool in model.requests[0][1]]
+        self.assertNotIn("claim_missing_link", first_tools)
+        self.assertNotIn("claim_missing_link", model.requests[0][0][0]["content"])
+
+    def test_missing_route_is_not_offered_for_api_fetches(self):
+        sources = CommittedSources(self.FILES, claim_links=True, allow_missing_links=True)
+        model = ScriptedModel(
+            Turn(calls=[call("read_source", file_id="website/remotes/a/store/useApi.js", start_line=1,
+                             line_count=1)]),
+            Turn(calls=[call("claim_link", link="fetch", file_id="website/remotes/a/store/useApi.js", line=1)]),
+            Turn("answer"),
+        )
+        run(model, "trace", None, lambda _: None, sources=sources)
+        for messages, tools in model.requests:
+            self.assertNotIn("claim_missing_link", [tool["function"]["name"] for tool in tools])
+
+
+class RejectedRepeatTests(TestCase):
+    def test_identical_rejected_claims_are_free_only_when_enabled(self):
+        files = {"api/Things.cs": "public void Run() {}"}
+        read = call("read_source", file_id="api/Things.cs", start_line=1, line_count=1)
+        bad = call("claim_link", link="route", file_id="api/Things.cs", line=1)
+        for free, outcome in ((False, "tool_limit"), (True, None)):
+            sources = CommittedSources(files, claim_links=True)
+            model = ScriptedModel(Turn(calls=[read]), Turn(calls=[bad]), Turn(calls=[bad]), Turn(calls=[bad]),
+                                  Turn("answer"))
+            events = []
+            kwargs = dict(sources=sources, tool_limit=3, free_rejected_repeats=free)
+            if outcome:
+                with self.assertRaises(RunError) as error:
+                    run(model, "trace", None, events.append, **kwargs)
+                self.assertEqual(error.exception.code, outcome)
+            else:
+                self.assertEqual(run(model, "trace", None, events.append, **kwargs), "answer")
+                claims = [e["claim"] for e in events if e.get("tool") == "claim_link"]
+                self.assertEqual(claims, ["shape_mismatch", "repeat_rejected", "repeat_rejected"])
+                self.assertIn("already rejected", model.requests[3][0][-1]["content"])
+
+
+class RejectedRepeatStateTests(TestCase):
+    def test_unread_rejections_are_not_remembered(self):
+        files = {"api/Things.cs": '[HttpTrigger("get", Route = "things")] HttpRequestData req'}
+        claim = call("claim_link", link="route", file_id="api/Things.cs", line=1)
+        read = call("read_source", file_id="api/Things.cs", start_line=1, line_count=1)
+        sources = CommittedSources(files, claim_links=True)
+        model = ScriptedModel(Turn(calls=[claim]), Turn(calls=[read]), Turn(calls=[claim]), Turn("answer"))
+        events = []
+        run(model, "trace", None, events.append, sources=sources, free_rejected_repeats=True)
+        claims = [e["claim"] for e in events if e.get("tool") == "claim_link"]
+        self.assertEqual(claims, ["unread_line", "accepted"])

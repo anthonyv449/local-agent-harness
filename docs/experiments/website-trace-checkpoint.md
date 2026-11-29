@@ -39,9 +39,44 @@ Each repeat made the same reads and claims in the same order as its first run.
 
 **No backend failed because of the harness, not the model.** The model claimed the Resume loader's call at `index.js:12` and the host-path fetch at `useResumeStore.js:12`, both correct for this screen. Claim mode then requires an accepted route claim before it accepts an answer. This screen has no route, so the model could not satisfy the requirement, and its answers were rejected until the retry limit. The current claim design cannot express a missing link.
 
+## Missing links and rejected repeats (T045, T046)
+
+- **`--allow-missing-links`.** A `claim_missing_link {link: "route"}` tool lets the model declare that a screen has no backend route. The harness accepts it only when the model's accepted fetch loads from the site host (`withHostPath`) and does not call the API (`withApiPath`). The tool and a one-sentence explanation appear only after such a fetch is accepted, so tasks whose fetch calls the API see the same prompt and tools as before. The final prompt for a missing route asks for `route: none` and a statement that no handler serves the screen.
+- **`--free-rejected-repeats`.** An identical repeat of a claim rejected for its shape or an unknown file returns the earlier reason and spends no call. Rejections that later reads or claims can change, such as an unread line or a chain mismatch, are not remembered.
+
+Two problems were found and fixed during these runs. Offering the missing-link tool from the first turn changed the prompt for every task, and Article, Writings list, and Article viewed all failed in an aborted batch, so the tool is now offered only when it can apply. The first version of rejected repeats also remembered unread-line rejections, so Books, which claims its route before reading it, was told its later valid claim was already rejected. Traces from those broken versions were not kept.
+
+### Checkpoint with missing links
+
+Configuration as above plus `--allow-missing-links`. Each task ran twice.
+
+| Task | Role | Run 1 | Run 2 |
+|---|---|---|---|
+| Books | Tuning | [8/8](website-checkpoint3-books.jsonl) | [8/8](website-checkpoint3-books-r2.jsonl) |
+| Article | Tuning | [8/8](website-missing-dynamic-article.jsonl) | [8/8](website-checkpoint3-article-r2.jsonl) |
+| Writings list | Held out | [8/8](website-checkpoint3-writings-list.jsonl) | [8/8](website-checkpoint3-writings-list-r2.jsonl) |
+| No backend | Control | [5/5](website-missing-dynamic-no-backend.jsonl) | [5/5](website-checkpoint3-no-backend-r2.jsonl) |
+| Article viewed | Held out | [UI only](website-checkpoint3-article-viewed.jsonl), tool limit | [Identical](website-checkpoint3-article-viewed-r2.jsonl) |
+
+The control now passes. The model claimed the Resume loader's call at `index.js:12` and the host-path fetch at `useResumeStore.js:12`, declared the route missing, and answered with `route: none` and that no Azure Functions handler serves the screen. Article viewed is unchanged from the first checkpoint.
+
+### Adding free rejected repeats
+
+The same configuration plus `--free-rejected-repeats`, one run per task.
+
+| Task | Result |
+|---|---|
+| [Books](website-rejected-repeats-books.jsonl) | 8/8, 25.7 s |
+| [Article](website-rejected-repeats-article.jsonl) | 8/8, 104.9 s |
+| [Writings list](website-rejected-repeats-writings-list.jsonl) | 8/8, 55.8 s |
+| [No backend](website-rejected-repeats-no-backend.jsonl) | 5/5, 35.6 s |
+| [Article viewed](website-rejected-repeats-article-viewed.jsonl) | UI and route claimed, turn limit, 58.9 s |
+
+Rejected repeats moved Article viewed forward. Instead of claiming `ArticleViewPublisher.cs:25` five times, it got one free "already rejected" reply, read lines 21–27, and claimed the route at line 23, the first accepted Article viewed route. It still never opened `postArticleView` in the store. It kept guessing the fetch at `Article.js:19` and ended at the turn limit with two of three links. These runs were not repeated.
+
 ## Status against spec 003
 
-- **SC-001** is met as written. A configuration without grader knowledge verified all three links on Books, Article, and one held-out task, Writings list. The caveats matter. Writings list was chosen as the near-transfer task and shares the store and route with Article. The main held-out task, Article viewed, failed. The configuration was tuned over many runs on the two tuning tasks.
+- **SC-001** is met as written. A configuration without grader knowledge verified all three links on Books, Article, and one held-out task, Writings list, and the no-backend control now passes too. The caveats matter. Writings list was chosen as the near-transfer task and shares the store and route with Article. The main held-out task, Article viewed, failed. The configuration was tuned over many runs on the two tuning tasks.
 - **SC-002** is met. Offline tests cover the permission boundary and unchanged defaults. 78 tests pass.
 - **SC-003** is met. Every comparison has a note with per-link results and linked raw traces.
 - **SC-004** is met for the passing tasks. Each repeat matched its first run decision for decision.
@@ -49,6 +84,6 @@ Each repeat made the same reads and claims in the same order as its first run.
 
 ## Next steps
 
-- Let the model state that a link does not exist, accepted only with checkable evidence. For a missing route, that could be a handler-intent search of the API that finds no matching route.
-- Refuse a repeat of an identical rejected claim without spending a call, since Article viewed spent four calls on the same rejected line.
+- Repeat the free-rejected-repeats configuration on all five tasks before adopting it as the spec 003 configuration.
+- Article viewed: the model claims the UI call, `postArticleView`, but never follows it into the store. Member-name search applies to dotted queries, and its searches here were not dotted. The chain check could name the method in a fetch rejection, as it does when a UI claim exists, but only once a fetch is claimed in the store.
 - Treat Article viewed as the open generalization case before milestone 4.
