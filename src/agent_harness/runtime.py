@@ -90,6 +90,7 @@ def run(
     free_repeat_reads: bool = False,
     search_guidance: bool = False,
     free_unread_claims: bool = False,
+    retry_empty_reply: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -190,6 +191,7 @@ def run(
         return all(line in observed for line in range(start, start + count))
 
     citation_retries = 0
+    empty_retry_used = False
     citation_only = structured_action_pending = False
     attempts = consecutive_failures = 0
     read_succeeded = evidence_finished = focus_next = False
@@ -281,7 +283,16 @@ def run(
                 if pending:
                     raise RunError("required_fixtures_unread")
                 if not turn.content.strip():
-                    raise RunError("empty_response")
+                    if not retry_empty_reply or empty_retry_used:
+                        raise RunError("empty_response")
+                    # One retry: an empty reply has no answer and no tool call to act on.
+                    empty_retry_used = True
+                    event("empty_reply_retry", step=step)
+                    messages.append({"role": "user", "content": (
+                        "Your last reply was empty. Continue with a tool call, or answer if every "
+                        "requirement is met."
+                    )})
+                    continue
                 feedback = check_source_answer(turn.content, read_lines) if check_source_answer else None
                 if feedback is not None:
                     if citation_retries >= max_answer_retries:

@@ -114,6 +114,7 @@ def main():
     parser.add_argument("--model", choices=tuple(APPROVED_MODELS), default=DEFAULT_MODEL)
     parser.add_argument("--think", choices=("on", "off"))
     parser.add_argument("--free-unread-claims", action="store_true")
+    parser.add_argument("--retry-empty", action="store_true")
     parser.add_argument("--window-trail", type=int, choices=range(3, 11), default=5, metavar="{3..10}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
@@ -153,7 +154,8 @@ def main():
         parser.error("The link checklist needs citation checks.")
     if args.window_lead != 3 and not args.intent_search:
         parser.error("Window lead applies to intent search windows.")
-    if args.enumerate_routes and not (args.handler_intent_recovery or args.recover_missing_links):
+    if args.enumerate_routes and not (args.handler_intent_recovery or args.recover_missing_links
+                                      or args.claim_links):
         parser.error("Route enumeration applies to handler-intent or missing-link recovery.")
     if args.handler_query != "model" and not args.handler_intent_recovery:
         parser.error("Handler query mode requires handler-intent recovery.")
@@ -234,6 +236,7 @@ def main():
             "claim_progress": args.claim_progress, "window_trail": args.window_trail,
             "split_member_queries": args.split_member_queries, "claim_actions": args.claim_actions,
             "think": args.think, "sampling": args.sampling, "free_unread_claims": args.free_unread_claims,
+            "retry_empty": args.retry_empty,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
@@ -445,7 +448,7 @@ def main():
                 tool_limit=args.tool_budget, seconds=args.seconds,
                 recovery_tool_limit=args.recovery_budget, max_answer_retries=args.answer_retries,
                 free_repeat_reads=args.free_repeat_reads, search_guidance=args.search_guidance,
-                free_unread_claims=args.free_unread_claims,
+                free_unread_claims=args.free_unread_claims, retry_empty_reply=args.retry_empty,
                 on_exploration_exhausted=recover_missing_links if args.recover_missing_links else None,
             )
     except RunError:

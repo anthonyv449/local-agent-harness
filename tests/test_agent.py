@@ -1088,3 +1088,20 @@ class UnreadClaimTests(TestCase):
                 claims = [e for e in events if e.get("tool") == "claim_link"]
                 self.assertTrue(all(e["claim"] == "unread_line" and e.get("free") for e in claims))
                 self.assertEqual(len(claims), 4)
+
+
+class EmptyReplyTests(TestCase):
+    def test_one_empty_reply_is_retried_when_enabled(self):
+        sources = CommittedSources({"website/a.js": "x"})
+        with self.assertRaises(RunError) as error:
+            run(ScriptedModel(Turn("")), "trace", None, lambda _: None, sources=sources)
+        self.assertEqual(error.exception.code, "empty_response")
+        events = []
+        model = ScriptedModel(Turn(""), Turn("answer"))
+        self.assertEqual(run(model, "trace", None, events.append, sources=sources,
+                             retry_empty_reply=True), "answer")
+        self.assertIn("last reply was empty", model.requests[1][0][-1]["content"])
+        with self.assertRaises(RunError) as error:
+            run(ScriptedModel(Turn(""), Turn("  ")), "trace", None, lambda _: None, sources=sources,
+                retry_empty_reply=True)
+        self.assertEqual(error.exception.code, "empty_response")

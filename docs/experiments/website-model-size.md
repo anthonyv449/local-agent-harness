@@ -77,10 +77,26 @@ Thinking also changed sampling, context, cap, and deadline at once, so this stag
 
 Article now fails at the route step instead of the fetch step. Two things block it: route search lands on the wrong part of the file, and an empty reply ends the run rather than prompting a retry.
 
+## Empty-reply retry and route enumeration (T042)
+
+- `--retry-empty` answers one empty reply with "Your last reply was empty. Continue with a tool call, or answer if every requirement is met." A second empty reply still ends the run.
+- `--enumerate-routes` is now allowed in claim mode. A search with handler intent lists HTTP trigger routes instead of literal matches.
+
+Same configuration as the 16-call budget runs, plus both flags.
+
+| Run | Task | Links read | Claims accepted | Checks | Outcome |
+|---|---|---:|---|---:|---|
+| [Routes + empty retry](website-8b-routes-books.jsonl) | Books | 3/3 | all three | 8/8 | Answer, 27.0 s |
+| [Routes + empty retry](website-8b-routes-article.jsonl) | Article | 2/3 (UI, fetch) | ui_call, fetch | — | Deadline (`model_timeout`), 120.0 s |
+
+- The empty-reply retry did its job. Article continued past the point where the 16-call run ended.
+- Route enumeration never ran. It applies only to searches with handler intent, and the model never asked for that intent. Its route searches were literal, and it again opened `ArticleFunctions.cs` 19–27 instead of the trigger on line 41.
+- The run ended at the 120 s deadline during a further search. Under the agreed rule this is a deadline outcome, not an agent failure. Article now takes long enough on this hardware that 120 s, not the tool budget, decides where it stops.
+
 ## Next comparisons
 
-- Treat an empty reply as a retry instead of a fatal error.
-- Point route searches at HTTP triggers, for example by turning on route enumeration for handler-intent searches in claim mode.
+- Rerun Article with the 300 s deadline as a recorded condition, which is what `--seconds` was added for.
+- Steer route searches to handler intent, since enumeration only helps when the model asks for it.
 - Keep thinking off for spec 003 runs. Revisit it later as a planning experiment, for example on recovery turns only.
 
 All 69 offline tests passed.

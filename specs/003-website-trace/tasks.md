@@ -83,7 +83,7 @@ These block every user story.
 - [x] T040 [US1] Make re-claiming an accepted link free under `--free-repeat-reads`.
 - [x] T039 [US1] Stage 2: Qwen3 8B with thinking on. Result: slower on both tasks and worse on Article. Thinking stays off for spec 003.
 - [x] T041 [US1] Refuse claims on unread lines without spending a call, and test a 16-call budget. Article now reaches the route step.
-- [ ] T042 [US1] Retry once on an empty reply, and use route enumeration for handler-intent searches in claim mode.
+- [x] T042 [US1] Retry once on an empty reply, and allow route enumeration for handler-intent searches in claim mode. Article hit the 120 s deadline with UI and fetch claimed.
 
 ### Checkpoint
 
