@@ -107,6 +107,7 @@ def main():
     parser.add_argument("--free-repeat-reads", action="store_true")
     parser.add_argument("--search-guidance", action="store_true")
     parser.add_argument("--claim-progress", action="store_true")
+    parser.add_argument("--split-member-queries", action="store_true")
     parser.add_argument("--window-trail", type=int, choices=range(3, 11), default=5, metavar="{3..10}")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
@@ -126,6 +127,8 @@ def main():
         parser.error("Link claims replace the grader-assisted checklist, citation checks, and handler recovery.")
     if args.free_repeat_reads and not args.constrain_candidates:
         parser.error("Free repeat reads need constrained candidates.")
+    if args.split_member_queries and not args.intent_search:
+        parser.error("Member query splitting applies to intent search.")
     if args.claim_progress and not args.claim_links:
         parser.error("Claim progress needs link claims.")
     if args.window_trail != 5 and not args.intent_search:
@@ -188,7 +191,8 @@ def main():
             "api": (args.api, API_COMMIT, api_files),
         }, rank_search_hits=args.rank_search_hits, intent_search=args.intent_search,
             candidate_reads=args.candidate_reads, enumerate_routes=args.enumerate_routes,
-            window_lead=args.window_lead, claim_links=args.claim_links, window_trail=args.window_trail)
+            window_lead=args.window_lead, claim_links=args.claim_links, window_trail=args.window_trail,
+            split_member_queries=args.split_member_queries)
         model = OllamaModel(num_predict=args.generation_cap)
         digest = model.verify_local_model(10)
         version = request("/api/version", 10)["version"]
@@ -216,6 +220,7 @@ def main():
             "claim_links": args.claim_links, "answer_retries": args.answer_retries,
             "free_repeat_reads": args.free_repeat_reads, "search_guidance": args.search_guidance,
             "claim_progress": args.claim_progress, "window_trail": args.window_trail,
+            "split_member_queries": args.split_member_queries,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ

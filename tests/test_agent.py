@@ -984,3 +984,18 @@ class StoreStateClaimTests(TestCase):
         self.assertIn("only reads", reading[2])
         calling = sources.claim({"link": "ui_call", "file_id": "website/remotes/a/index.js", "line": 2}, seen)
         self.assertEqual(calling[1], "accepted")
+
+
+class MemberQueryTests(TestCase):
+    def test_dotted_queries_search_the_member_name_when_enabled(self):
+        files = {"website/remotes/a/index.js": "await thingStore.loadThing(slug);",
+                 "website/remotes/a/store/useThingStore.js": "  loadThing: async (slug) => {"}
+        plain = CommittedSources(files, intent_search=True)
+        split = CommittedSources(files, intent_search=True, split_member_queries=True)
+        before = plain.call("search_source", {"query": "thingStore.loadThing"})
+        after = split.call("search_source", {"query": "thingStore.loadThing"})
+        self.assertNotIn("useThingStore.js", before)
+        self.assertIn("useThingStore.js", after)
+        self.assertTrue(after.startswith("Searched the member name loadthing"))
+        self.assertEqual(split.call("search_source", {"query": "loadThing"}),
+                         plain.call("search_source", {"query": "loadThing"}))

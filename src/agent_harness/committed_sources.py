@@ -88,7 +88,7 @@ class CommittedSources:
         self, files: dict[str, str], *, rank_search_hits: bool = False,
         intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
-        window_trail: int = 5,
+        window_trail: int = 5, split_member_queries: bool = False,
     ):
         self._files = {key: text.splitlines() for key, text in files.items()}
         self.rank_search_hits = rank_search_hits
@@ -106,6 +106,9 @@ class CommittedSources:
             raise ValueError("Window trail must be between 1 and 10 lines.")
         self.window_trail = window_trail
         self.claim_links = claim_links
+        # A dotted query such as store.loadThing only matches call sites. Searching the member
+        # name also finds its definition in the store.
+        self.split_member_queries = split_member_queries
         self._claims: dict[str, tuple[str, int]] = {}
         self._candidates: dict[str, tuple[str, int, int]] = {}
 
@@ -208,7 +211,7 @@ class CommittedSources:
         cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
         rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
         enumerate_routes: bool = False, window_lead: int = 3, claim_links: bool = False,
-        window_trail: int = 5,
+        window_trail: int = 5, split_member_queries: bool = False,
     ):
         git = shutil.which("git")
         if git is None:
@@ -230,7 +233,8 @@ class CommittedSources:
                 files[f"{repo}/{path}"] = blob.decode("utf-8-sig")
         return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
                    candidate_reads=candidate_reads, enumerate_routes=enumerate_routes,
-                   window_lead=window_lead, claim_links=claim_links, window_trail=window_trail)
+                   window_lead=window_lead, claim_links=claim_links, window_trail=window_trail,
+                   split_member_queries=split_member_queries)
 
     def call(self, name: str, args: object) -> str:
         if not isinstance(args, dict):
@@ -241,13 +245,18 @@ class CommittedSources:
             if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
                 raise ValueError("Invalid literal query.")
             query = query.casefold().strip()
+            note = ""
+            if self.split_member_queries and re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", query):
+                member = query.rsplit(".", 1)[1]
+                note = f"Searched the member name {member} for {query}.\n"
+                query = member
             if self.intent_search:
                 intent = args.get("intent", "auto")
                 if intent not in SEARCH_INTENTS:
                     raise ValueError("Invalid search intent.")
                 if intent == "handler" and self.enumerate_routes:
-                    return self._route_search(query)
-                return self._intent_search(query, intent)
+                    return note + self._route_search(query)
+                return note + self._intent_search(query, intent)
             if self.rank_search_hits:
                 return self._ranked_search(query)
             matches = []
