@@ -86,11 +86,13 @@ These block every user story.
 - [x] T042 [US1] Retry once on an empty reply, and allow route enumeration for handler-intent searches in claim mode. Article hit the 120 s deadline with UI and fetch claimed.
 
 - [x] T043 [US1] Rerun Article with a 300 s deadline. Same decisions, tool limit at 30.6 s. The earlier deadline came from slow model calls, not agent behavior.
-- [ ] T044 [US1] Steer route searches to handler intent, and recheck Books.
+- [x] T044 [US1] Steer route searches to handler intent, list routes by class name, add the chain check and explicit answer fields, and recheck Books.
 
 ### Checkpoint
 
-- [ ] T023 [US1] Run the best configuration on all five tasks twice and record SC-001 and SC-004 in docs/experiments/website-trace-checkpoint.md.
+- [x] T023 [US1] Run the best configuration on all five tasks twice and record SC-001 and SC-004 in docs/experiments/website-trace-checkpoint.md. Books, Article, and Writings list pass twice. Article viewed and the no-backend control fail.
+- [ ] T045 [US1] Let a claim state that a link does not exist, accepted only with checkable evidence, so the no-backend control can pass.
+- [ ] T046 [US1] Refuse an identical repeat of a rejected claim without spending a call.
 
 ## Phase 5 — User Story 3: compare strategies under identical conditions (P2)
 
