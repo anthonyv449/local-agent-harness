@@ -336,12 +336,24 @@ def run(
                 if name == "claim_link" and sources is not None and sources.claim_links:
                     status = "invalid_arguments"
                     try:
+                        repeat = (isinstance(args, dict) and isinstance(args.get("link"), str)
+                                  and sources.accepted_claims().get(args["link"])
+                                  == (args.get("file_id"), args.get("line")))
                         accepted, reason, detail = sources.claim(args, read_lines)
+                        if repeat and free_repeat_reads:
+                            # Re-claiming an accepted link changes nothing, so it does not spend a call.
+                            if spend_reserve:
+                                recovery_attempts -= 1
+                            else:
+                                attempts -= 1
+                            reason, detail = "already_accepted", "That link is already accepted."
                         status, decision = "ok", "allowed"
                         source_range = {"link": args["link"], "claim": reason,
                                         "claim_file": args["file_id"], "claim_line": args["line"]}
                         # The reason names only the claim's own problem, never an expected line.
-                        result = (f"Claim accepted for {args['link']}." if accepted else
+                        result = (f"Claim for {args['link']} was already accepted. Claim the other links."
+                                  if reason == "already_accepted" else
+                                  f"Claim accepted for {args['link']}." if accepted else
                                   f"Claim rejected for {args['link']}: {reason}. {detail}")
                     except ValueError:
                         pass

@@ -1031,3 +1031,39 @@ class ModelSelectionTests(TestCase):
         with mock.patch("agent_harness.ollama.request", return_value=payload) as request:
             OllamaModel().chat([], [], 3)
         self.assertNotIn("think", request.call_args.args[2])
+
+
+class RepeatClaimTests(TestCase):
+    def test_repeat_claims_are_free_only_when_enabled(self):
+        files = {"website/remotes/a/index.js": "await store.loadThing(slug);"}
+        claim = call("claim_link", link="ui_call", file_id="website/remotes/a/index.js", line=1)
+        read = call("read_source", file_id="website/remotes/a/index.js", start_line=1, line_count=1)
+        for free, outcome in ((False, "tool_limit"), (True, None)):
+            sources = CommittedSources(files, claim_links=True)
+            model = ScriptedModel(Turn(calls=[read]), Turn(calls=[claim]), Turn(calls=[claim]),
+                                  Turn(calls=[claim]), Turn("answer"))
+            kwargs = dict(sources=sources, tool_limit=3, free_repeat_reads=free)
+            events = []
+            if outcome:
+                with self.assertRaises(RunError) as error:
+                    run(model, "trace", None, events.append, **kwargs)
+                self.assertEqual(error.exception.code, outcome)
+            else:
+                self.assertEqual(run(model, "trace", None, events.append, **kwargs), "answer")
+                claims = [e["claim"] for e in events if e.get("tool") == "claim_link"]
+                self.assertEqual(claims, ["accepted", "already_accepted", "already_accepted"])
+
+    def test_books_fetch_accepts_the_url_line(self):
+        self.assertEqual(sorted(website_tasks.TASKS["books"].links[1][2]), [12, 13])
+
+
+class SamplingTests(TestCase):
+    def test_context_and_sampling_presets(self):
+        model = OllamaModel(model="qwen3:8b", think=True, num_ctx=8192, sampling="qwen-thinking")
+        self.assertEqual(model.options, {"num_ctx": 8192, "num_predict": 512, "temperature": 0.6,
+                                         "seed": 42, "top_p": 0.95, "top_k": 20})
+        self.assertEqual(OllamaModel().options, {"num_ctx": 4096, "num_predict": 512, "temperature": 0,
+                                                 "seed": 42})
+        for bad in ({"num_ctx": 1024}, {"sampling": "hot"}):
+            with self.assertRaises(ValueError):
+                OllamaModel(**bad)

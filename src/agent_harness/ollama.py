@@ -17,6 +17,8 @@ APPROVED_MODELS = {
                  "thinking": True},
 }
 OPTIONS = {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}
+# Qwen's published sampling for thinking mode. Greedy decoding can loop while thinking.
+QWEN_THINKING_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "top_k": 20}
 MAX_RESPONSE = 1024 * 1024
 METRICS = (
     "load_duration", "prompt_eval_count", "prompt_eval_duration",
@@ -72,7 +74,7 @@ class OllamaModel:
 
     def __init__(
         self, *, num_predict: int = OPTIONS["num_predict"], model: str = DEFAULT_MODEL,
-        think: bool | None = None,
+        think: bool | None = None, num_ctx: int = OPTIONS["num_ctx"], sampling: str = "greedy",
     ):
         if type(num_predict) is not int or num_predict < 1:
             raise ValueError("Generation cap must be a positive integer.")
@@ -86,7 +88,13 @@ class OllamaModel:
         self.name = model
         self.digest = APPROVED_MODELS[model]["digest"]
         self.think = think if thinking else None
-        self.options = {**OPTIONS, "num_predict": num_predict}
+        if type(num_ctx) is not int or not 2048 <= num_ctx <= 32768:
+            raise ValueError("Context must be between 2048 and 32768 tokens.")
+        if sampling not in ("greedy", "qwen-thinking"):
+            raise ValueError("Unknown sampling preset.")
+        self.options = {**OPTIONS, "num_predict": num_predict, "num_ctx": num_ctx}
+        if sampling == "qwen-thinking":
+            self.options.update(QWEN_THINKING_SAMPLING)  # The seed stays fixed.
 
     def verify_local_model(self, timeout: float) -> str:
         models = request("/api/tags", timeout).get("models")

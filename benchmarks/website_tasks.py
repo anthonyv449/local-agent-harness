@@ -68,7 +68,9 @@ TASKS = {
         # Line 20 is the loader's loadBooks call, the same kind of anchor as Article.js:19.
         # Added 2026-11-29 after review. Lines 25 and 29 are the component's hook and effect call.
         _links(("website/remotes/books/index.js", {20, 25, 29}),
-               ("website/remotes/books/store/useBookStore.js", {13}),
+               # Fetch rule for every task: the store line that builds the request URL or sends
+               # it. Line 12 builds the URL, line 13 sends it (decision T038, 2026-11-29).
+               ("website/remotes/books/store/useBookStore.js", {12, 13}),
                ("api/BooksFunctions.cs", {45})),
         {"component": "Books", "store": "useBookStore", "client_path": "/books", "handler": "SearchBooks"},
         "GET", frozenset({"website", "api"}),

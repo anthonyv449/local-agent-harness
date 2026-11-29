@@ -86,7 +86,9 @@ def main():
     parser.add_argument("--frontend", type=Path, required=True)
     parser.add_argument("--api", type=Path, required=True)
     parser.add_argument("--evidence-control", action="store_true")
-    parser.add_argument("--generation-cap", type=int, choices=(512, 1024), default=512)
+    parser.add_argument("--generation-cap", type=int, choices=(512, 1024, 2048, 4096), default=512)
+    parser.add_argument("--num-ctx", type=int, choices=(4096, 8192, 16384), default=4096)
+    parser.add_argument("--sampling", choices=("greedy", "qwen-thinking"), default="greedy")
     parser.add_argument("--warm-up", action="store_true")
     parser.add_argument("--require-repository-reads", action="store_true")
     parser.add_argument("--focus-read-after-search", action="store_true")
@@ -199,12 +201,13 @@ def main():
             window_lead=args.window_lead, claim_links=args.claim_links, window_trail=args.window_trail,
             split_member_queries=args.split_member_queries)
         think = None if args.think is None else args.think == "on"
-        model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think)
+        model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think,
+                            num_ctx=args.num_ctx, sampling=args.sampling)
         digest = model.verify_local_model(10)
         version = request("/api/version", 10)["version"]
         if args.warm_up:
             # Warm the model under test, not the default model.
-            OllamaModel(model=args.model, think=think).chat(
+            OllamaModel(model=args.model, think=think, num_ctx=args.num_ctx, sampling=args.sampling).chat(
                 [{"role": "user", "content": "Reply with OK."}], [], 60)
     except (OSError, ValueError, subprocess.SubprocessError, RunError) as error:
         record({"event": "setup_failure", "code": getattr(error, "code", type(error).__name__)})
@@ -229,7 +232,7 @@ def main():
             "free_repeat_reads": args.free_repeat_reads, "search_guidance": args.search_guidance,
             "claim_progress": args.claim_progress, "window_trail": args.window_trail,
             "split_member_queries": args.split_member_queries, "claim_actions": args.claim_actions,
-            "think": args.think,
+            "think": args.think, "sampling": args.sampling,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ

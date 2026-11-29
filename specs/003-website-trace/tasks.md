@@ -79,7 +79,8 @@ These block every user story.
 - [x] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call. Decision 2026-11-29: it does not. The grader is unchanged and the claim check now rejects lines whose only store use is `getState()`.
 
 - [x] T037 [US1] Add approved-model selection with pinned digests and a thinking setting, and run stage 1: Qwen3 8B without thinking.
-- [ ] T038 [US1] Decide whether the Books fetch link also accepts the URL line, `useBookStore.js:12`, as the Writings list task accepts line 10.
+- [x] T038 [US1] Decide whether the Books fetch link also accepts the URL line, `useBookStore.js:12`. Decision 2026-11-29: yes. The fetch link is the store line that builds the request URL or sends it, for every task.
+- [x] T040 [US1] Make re-claiming an accepted link free under `--free-repeat-reads`.
 - [ ] T039 [US1] Stage 2: Qwen3 8B with thinking on.
 
 ### Checkpoint
