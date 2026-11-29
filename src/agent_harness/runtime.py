@@ -18,6 +18,8 @@ class Turn:
     content: str = ""
     calls: list[dict] = field(default_factory=list)
     metrics: dict[str, int] = field(default_factory=dict)
+    # Set by harness-started recovery steps so they can spend reserved tool calls.
+    recovery: bool = False
 
 
 class Model(Protocol):
@@ -82,6 +84,8 @@ def run(
     check_source_answer: Callable[[str, dict[str, set[int]]], tuple[str, bool] | None] | None = None,
     source_progress: Callable[[dict[str, set[int]]], str | None] | None = None,
     tool_limit: int | None = None,
+    recovery_tool_limit: int = 0,
+    on_exploration_exhausted: Callable[[list[dict], dict[str, set[int]], float], Turn | None] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -175,10 +179,31 @@ def run(
         tool_limit = 8 if sources is not None else 4
     elif type(tool_limit) is not int or not 1 <= tool_limit <= 32:
         raise ValueError("Tool limit must be between 1 and 32.")
+    if type(recovery_tool_limit) is not int or not 0 <= recovery_tool_limit < tool_limit:
+        raise ValueError("Recovery calls must be fewer than the tool limit.")
+    if on_exploration_exhausted is not None and sources is None:
+        raise ValueError("Exploration recovery needs source tools.")
+    # Exploration cannot spend the reserve. Recovery spends the reserve first, then exploration.
+    exploration_limit = tool_limit - recovery_tool_limit
+    recovery_attempts = 0
+    exploration_exhausted = budget_spent = False
     turn_limit = tool_limit + 2
+    if on_exploration_exhausted is not None:
+        # The dropped over-budget turn and the budget-spent transition do not count as turns.
+        turn_limit += 2
     try:
         for step in range(1, turn_limit + 1):
-            answer_only = citation_only or evidence_finished or (
+            preset_turn = None
+            if exploration_exhausted and not budget_spent:
+                preset_turn = on_exploration_exhausted(messages, read_lines, min(60, remaining()))
+                if preset_turn is None:
+                    budget_spent = True
+                    event("tool_budget_spent", step=step)
+                    messages.append({"role": "user", "content": (
+                        "The tool budget is spent. Answer now from the observations above and cite "
+                        "each link as file_id:line."
+                    )})
+            answer_only = citation_only or evidence_finished or budget_spent or (
                 bool(required_fixtures) and not pending and not pending_source_repos
             )
             if answer_only:
@@ -202,7 +227,10 @@ def run(
             if focus_read:
                 active_tools = [tool for tool in tools if tool["function"]["name"] == source_read_name]
                 event("source_read_focus", step=step)
-            if structured_action and select_source_action is not None:
+            if preset_turn is not None:
+                event("exploration_recovery_requested", step=step)
+                turn = preset_turn
+            elif structured_action and select_source_action is not None:
                 event("structured_source_action_requested", step=step)
                 turn = select_source_action(messages, min(60, remaining()))
             elif structured_read and select_source_read is not None:
@@ -244,15 +272,32 @@ def run(
                     continue
                 event("finish", outcome="answer", elapsed_s=monotonic() - started)
                 return turn.content
-            if attempts + len(turn.calls) > tool_limit:
-                raise RunError("tool_limit")
+            spend_reserve = turn.recovery and recovery_attempts + len(turn.calls) <= recovery_tool_limit
+            if not spend_reserve and attempts + len(turn.calls) > exploration_limit:
+                if on_exploration_exhausted is None or exploration_exhausted and not turn.recovery:
+                    raise RunError("tool_limit")
+                # Drop the over-budget calls unexecuted and hand the next turns to recovery.
+                if exploration_exhausted:
+                    budget_spent = True
+                    event("tool_budget_spent", step=step)
+                    messages.append({"role": "user", "content": (
+                        "The tool budget is spent. Answer now from the observations above and cite "
+                        "each link as file_id:line."
+                    )})
+                else:
+                    exploration_exhausted = True
+                    event("exploration_exhausted", step=step, calls=attempts)
+                continue
             messages.append({
                 "role": "assistant", "content": turn.content, "tool_calls": turn.calls
             })
             lines_before = sum(len(lines) for lines in read_lines.values())
             for index, call in enumerate(turn.calls):
                 remaining()
-                attempts += 1
+                if spend_reserve:
+                    recovery_attempts += 1
+                else:
+                    attempts += 1
                 function = call.get("function")
                 if not isinstance(function, dict):
                     raise RunError("malformed_response")
@@ -349,6 +394,7 @@ def run(
                         "read_source", "read_candidate",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
+                    **({"reserve": True} if spend_reserve else {}),
                 )
                 consecutive_failures = 0 if status == "ok" else consecutive_failures + 1
                 if consecutive_failures >= 2:

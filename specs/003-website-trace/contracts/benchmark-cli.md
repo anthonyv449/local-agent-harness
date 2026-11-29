@@ -21,6 +21,7 @@ python benchmarks/website_read_only.py --frontend <website checkout> --api <api 
 | `--recover-missing-links` | `--recovery-budget` ≥ 1 | Start the targeted search for each unaccepted link when exploration ends |
 | `--claim-links` | `--check-source-citations` | Enable link claims and the answer-only switch |
 | `--window-trail N` | `--intent-search` | Lines after a search hit, 3 to 10. Default 5. |
+| `--seconds S` | — | Run deadline in seconds, 1 to 900. Default 120. |
 
 `--link-checklist` stays available and is labeled grader-assisted in the trace. It cannot be combined with `--claim-links`.
 

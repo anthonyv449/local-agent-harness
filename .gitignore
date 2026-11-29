@@ -35,3 +35,4 @@ build/
 !docs/experiments/website-trace-coverage-*.jsonl
 !docs/experiments/website-shared-allowlist-*.jsonl
 !docs/experiments/website-tool-budget-*.jsonl
+!docs/experiments/website-reserved-recovery-*.jsonl

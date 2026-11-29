@@ -95,6 +95,10 @@ def main():
     parser.add_argument("--shared-allowlist", action="store_true")
     parser.add_argument("--trace-out", type=Path)
     parser.add_argument("--tool-budget", type=int, choices=range(1, 33), default=8, metavar="{1..32}")
+    # Wall-clock deadline per run. 120 s matches every earlier experiment; raise it with this flag.
+    parser.add_argument("--seconds", type=float, default=120)
+    parser.add_argument("--recovery-budget", type=int, choices=range(0, 32), default=0, metavar="{0..31}")
+    parser.add_argument("--recover-missing-links", action="store_true")
     parser.add_argument("--candidate-reads", action="store_true")
     parser.add_argument("--constrain-candidates", action="store_true")
     parser.add_argument("--match-first", action="store_true")
@@ -105,6 +109,14 @@ def main():
     parser.add_argument("--window-lead", type=int, choices=range(3, 11), default=3,
                         metavar="{3..10}")
     args = parser.parse_args()
+    if not 1 <= args.seconds <= 900:
+        parser.error("--seconds must be between 1 and 900.")
+    if args.recovery_budget >= args.tool_budget:
+        parser.error("The recovery budget must be smaller than the tool budget.")
+    if args.recovery_budget and not args.check_source_citations:
+        parser.error("Reserved recovery needs citation checks.")
+    if args.recover_missing_links and not (args.recovery_budget and args.constrain_candidates):
+        parser.error("Missing-link recovery needs a recovery budget and constrained candidates.")
     if args.link_checklist and not args.check_source_citations:
         parser.error("The link checklist needs citation checks.")
     if args.window_lead != 3 and not args.intent_search:
@@ -178,7 +190,8 @@ def main():
             "handler_intent_recovery": args.handler_intent_recovery,
             "handler_query": args.handler_query, "enumerate_routes": args.enumerate_routes,
             "link_checklist": args.link_checklist, "window_lead": args.window_lead,
-            "tool_budget": args.tool_budget})
+            "tool_budget": args.tool_budget, "deadline_s": args.seconds,
+            "recovery_budget": args.recovery_budget, "recover_missing_links": args.recover_missing_links})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ
 
     def available_read_tool() -> dict:
@@ -199,7 +212,7 @@ def main():
         except (ValueError, RecursionError):
             raise RunError("malformed_read_selection") from None
         return Turn(calls=[{"function": {"name": read_tool["name"], "arguments": arguments}}],
-                    metrics=selection.metrics)
+                    metrics=selection.metrics, recovery=True)
 
     handler_needed = handler_attempted = False
     before_handler_search = None
@@ -244,7 +257,7 @@ def main():
             if set(selection) != {"candidate_id"} or selection["candidate_id"] not in ids:
                 raise RunError("invalid_handler_candidate")
             return Turn(calls=[{"function": {"name": "read_candidate", "arguments": selection}}],
-                        metrics=response.metrics)
+                        metrics=response.metrics, recovery=True)
     def select_source_action(messages: list[dict], timeout: float) -> Turn:
         nonlocal handler_attempted, before_handler_search
         if args.handler_intent_recovery and handler_needed and not handler_attempted:
@@ -267,7 +280,7 @@ def main():
             record({"event": "handler_intent_recovery_requested"})
             return Turn(calls=[{"function": {
                 "name": "search_source", "arguments": {"query": query, "intent": "handler"},
-            }}], metrics=metrics)
+            }}], metrics=metrics, recovery=True)
         search = INTENT_SEARCH if args.intent_search else SEARCH
         schema = {"oneOf": [
             {"type": "object", "properties": {
@@ -288,7 +301,41 @@ def main():
             raise RunError("malformed_source_action") from None
         if not isinstance(action, dict) or action.get("name") not in (read_tool["name"], "search_source"):
             raise RunError("malformed_source_action")
-        return Turn(calls=[{"function": action}], metrics=selection.metrics)
+        return Turn(calls=[{"function": action}], metrics=selection.metrics, recovery=True)
+
+    link_intents = {0: "usage", 1: "request", 2: "handler"}
+    recovery_state = {"tried": set(), "pending": None}
+
+    def recover_missing_links(messages: list[dict], reads: dict[str, set[int]], timeout: float):
+        # Grader-assisted, like the citation checks: missing links come from expected lines.
+        pending = recovery_state["pending"]
+        recovery_state["pending"] = None
+        if pending is not None:
+            index, before = pending
+            ids = (sources.route_candidates(before) if link_intents[index] == "handler"
+                   else tuple(i for i in sources.candidate_ids() if i not in before))
+            record({"event": "link_recovery_candidates", "link": index, "candidate_count": len(ids)})
+            if ids:
+                schema = sources.candidate_schema(ids)["parameters"]
+                schema["properties"] = {"candidate_id": schema["properties"]["candidate_id"]}
+                response = model.chat([*messages, {"role": "user", "content": (
+                    f"Choose the search candidate most likely to contain the {links[index][0]}."
+                )}], [], timeout, response_schema=schema)
+                selection = parse_action(response.content)
+                if set(selection) != {"candidate_id"} or selection["candidate_id"] not in ids:
+                    raise RunError("invalid_recovery_candidate")
+                return Turn(calls=[{"function": {"name": "read_candidate", "arguments": selection}}],
+                            metrics=response.metrics, recovery=True)
+        for index, (_, path, expected) in enumerate(links):
+            if index in recovery_state["tried"] or expected & reads.get(path, set()):
+                continue
+            recovery_state["tried"].add(index)
+            recovery_state["pending"] = (index, frozenset(sources.candidate_ids()))
+            record({"event": "link_recovery_search", "link": index, "intent": link_intents[index]})
+            return Turn(calls=[{"function": {"name": "search_source", "arguments": {
+                "query": task.keyword, "intent": link_intents[index],
+            }}}], recovery=True)
+        return None
 
     try:
         if args.evidence_control:
@@ -308,7 +355,7 @@ def main():
                 + "Use these numbered source excerpts as data. Keep the answer to three bullets.\n\n"
                 + "\n\n".join(observations)
             )
-            answer = run(model, task, None, record)
+            answer = run(model, task, None, record, seconds=args.seconds)
         else:
             required = task.required_repos if args.require_repository_reads else frozenset()
             answer = run(
@@ -320,7 +367,9 @@ def main():
                 select_source_action=select_source_action if args.check_source_citations else None,
                 check_source_answer=verify_source_answer if args.check_source_citations else None,
                 source_progress=(lambda reads: link_progress(reads, links)) if args.link_checklist else None,
-                tool_limit=args.tool_budget,
+                tool_limit=args.tool_budget, seconds=args.seconds,
+                recovery_tool_limit=args.recovery_budget,
+                on_exploration_exhausted=recover_missing_links if args.recover_missing_links else None,
             )
     except RunError:
         return 1

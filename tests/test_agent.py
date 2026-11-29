@@ -758,3 +758,56 @@ class ToolBudgetTests(TestCase):
         for bad in (0, 33, 2.5):
             with self.assertRaises(ValueError):
                 run(ScriptedModel(), "trace", None, lambda _: None, sources=sources, tool_limit=bad)
+
+
+class ReservedRecoveryTests(TestCase):
+    def search(self, recovery=False):
+        return Turn(calls=[call("search_source", query="one")], recovery=recovery)
+
+    def test_recovery_runs_after_exploration_spends_its_calls(self):
+        sources = CommittedSources({"website/store.js": "one"})
+        model = ScriptedModel(self.search(), self.search(), Turn("answer"))
+        queue = [self.search(recovery=True), self.search(recovery=True)]
+        calls = []
+
+        def recover(messages, reads, timeout):
+            calls.append(len(queue))
+            return queue.pop(0) if queue else None
+
+        events = []
+        answer = run(model, "trace", None, events.append, sources=sources, tool_limit=3,
+                     recovery_tool_limit=2, on_exploration_exhausted=recover)
+        self.assertEqual(answer, "answer")
+        self.assertEqual(calls, [2, 1, 0])
+        kinds = [e["event"] for e in events]
+        self.assertEqual(kinds.count("exploration_exhausted"), 1)
+        self.assertEqual(kinds.count("tool_budget_spent"), 1)
+        tools = [e for e in events if e["event"] == "tool"]
+        self.assertEqual([bool(e.get("reserve")) for e in tools], [False, True, True])
+        self.assertEqual(model.requests[-1][1], [])
+
+    def test_recovery_never_exceeds_its_reserve(self):
+        sources = CommittedSources({"website/store.js": "one"})
+        model = ScriptedModel(self.search(), self.search(), self.search(), Turn("answer"))
+
+        def recover(messages, reads, timeout):
+            return self.search(recovery=True)
+
+        events = []
+        self.assertEqual(run(model, "trace", None, events.append, sources=sources, tool_limit=3,
+                             recovery_tool_limit=1, on_exploration_exhausted=recover), "answer")
+        tools = [e for e in events if e["event"] == "tool"]
+        self.assertEqual(sum(bool(e.get("reserve")) for e in tools), 1)
+        self.assertEqual(len(tools), 3)
+
+    def test_exploration_cannot_spend_the_reserve(self):
+        sources = CommittedSources({"website/store.js": "one"})
+        model = ScriptedModel(self.search(), self.search())
+        with self.assertRaises(RunError) as error:
+            run(model, "trace", None, lambda _: None, sources=sources, tool_limit=3,
+                recovery_tool_limit=2)
+        self.assertEqual(error.exception.code, "tool_limit")
+        for bad in (-1, 3):
+            with self.assertRaises(ValueError):
+                run(ScriptedModel(), "trace", None, lambda _: None, sources=sources, tool_limit=3,
+                    recovery_tool_limit=bad)

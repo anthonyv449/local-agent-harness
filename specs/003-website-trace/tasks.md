@@ -47,10 +47,12 @@ These block every user story.
 
 ### Reserved recovery
 
-- [ ] T012 [US1] Split the budget into exploration and recovery calls in src/agent_harness/runtime.py, so harness-started recovery spends only recovery calls.
-- [ ] T013 [US1] Add `--recovery-budget N` and `--recover-missing-links` to benchmarks/website_read_only.py. When exploration ends, start the targeted search for each missing link: usage for the UI call, request for the fetch, and handler with route enumeration for the route.
-- [ ] T014 [P] [US1] Add tests in tests/test_agent.py that recovery still runs after exploration spends its calls and that recovery never exceeds its reserve.
-- [ ] T015 [US1] Compare reserved recovery with the Phase 2 baseline on Books and Article in docs/experiments/website-reserved-recovery.md.
+- [x] T012 [US1] Split the budget into exploration and recovery calls in src/agent_harness/runtime.py, so harness-started recovery spends only recovery calls.
+- [x] T013 [US1] Add `--recovery-budget N` and `--recover-missing-links` to benchmarks/website_read_only.py. When exploration ends, start the targeted search for each missing link: usage for the UI call, request for the fetch, and handler with route enumeration for the route.
+- [x] T014 [P] [US1] Add tests in tests/test_agent.py that recovery still runs after exploration spends its calls and that recovery never exceeds its reserve.
+- [x] T015 [US1] Compare reserved recovery with the Phase 2 baseline on Books and Article in docs/experiments/website-reserved-recovery.md.
+
+- [x] T028 [US1] Add `--seconds` to benchmarks/website_read_only.py and record the deadline in the pilot event. Default 120 s, so later runs can raise it to 300 s as a recorded condition.
 
 ### Model-tracked links
 
