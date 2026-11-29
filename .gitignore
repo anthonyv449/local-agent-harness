@@ -36,3 +36,4 @@ build/
 !docs/experiments/website-shared-allowlist-*.jsonl
 !docs/experiments/website-tool-budget-*.jsonl
 !docs/experiments/website-reserved-recovery-*.jsonl
+!docs/experiments/website-books-anchor-*.jsonl
