@@ -999,3 +999,35 @@ class MemberQueryTests(TestCase):
         self.assertTrue(after.startswith("Searched the member name loadthing"))
         self.assertEqual(split.call("search_source", {"query": "loadThing"}),
                          plain.call("search_source", {"query": "loadThing"}))
+
+
+class ModelSelectionTests(TestCase):
+    def test_only_approved_models_with_pinned_digests_run(self):
+        from agent_harness.ollama import APPROVED_MODELS
+        with self.assertRaises(ValueError):
+            OllamaModel(model="llama3:70b")
+        with self.assertRaises(ValueError):
+            OllamaModel(model="qwen3:8b")
+        with self.assertRaises(ValueError):
+            OllamaModel(think=True)
+        model = OllamaModel(model="qwen3:8b", think=False)
+        digest = APPROVED_MODELS["qwen3:8b"]["digest"]
+        with mock.patch("agent_harness.ollama.request",
+                        return_value={"models": [{"name": "qwen3:8b", "digest": digest}]}):
+            self.assertEqual(model.verify_local_model(1), digest)
+        with mock.patch("agent_harness.ollama.request",
+                        return_value={"models": [{"name": "qwen3:8b", "digest": MODEL_DIGEST}]}):
+            with self.assertRaisesRegex(RunError, "unexpected_model_digest"):
+                model.verify_local_model(1)
+
+    def test_thinking_setting_is_sent_and_reasoning_is_not_kept(self):
+        payload = {"done": True, "message": {"content": "OK", "thinking": "private steps"}}
+        for think in (False, True):
+            with mock.patch("agent_harness.ollama.request", return_value=payload) as request:
+                turn = OllamaModel(model="qwen3:8b", think=think).chat([], [], 3)
+            self.assertIs(request.call_args.args[2]["think"], think)
+            self.assertEqual(turn.content, "OK")
+            self.assertEqual(turn.metrics, {"thinking_chars": 13})
+        with mock.patch("agent_harness.ollama.request", return_value=payload) as request:
+            OllamaModel().chat([], [], 3)
+        self.assertNotIn("think", request.call_args.args[2])

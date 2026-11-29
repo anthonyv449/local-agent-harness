@@ -9,6 +9,13 @@ DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 HOST = "127.0.0.1"
 PORT = 11434
 MODEL_DIGEST = "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
+# Operator-approved local models, pinned by digest. qwen3:8b was approved on 2026-11-29 for the
+# spec 003 model-size comparison. It is a hybrid model that thinks unless told not to.
+APPROVED_MODELS = {
+    DEFAULT_MODEL: {"digest": MODEL_DIGEST, "thinking": False},
+    "qwen3:8b": {"digest": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+                 "thinking": True},
+}
 OPTIONS = {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}
 MAX_RESPONSE = 1024 * 1024
 METRICS = (
@@ -63,9 +70,22 @@ def request(path: str, timeout: float, payload: dict | None = None) -> dict:
 class OllamaModel:
     name = DEFAULT_MODEL
 
-    def __init__(self, *, num_predict: int = OPTIONS["num_predict"]):
+    def __init__(
+        self, *, num_predict: int = OPTIONS["num_predict"], model: str = DEFAULT_MODEL,
+        think: bool | None = None,
+    ):
         if type(num_predict) is not int or num_predict < 1:
             raise ValueError("Generation cap must be a positive integer.")
+        if model not in APPROVED_MODELS:
+            raise ValueError("Model is not on the approved list.")
+        thinking = APPROVED_MODELS[model]["thinking"]
+        if thinking and think is None:
+            raise ValueError("This model needs an explicit thinking setting.")
+        if not thinking and think:
+            raise ValueError("This model does not support thinking.")
+        self.name = model
+        self.digest = APPROVED_MODELS[model]["digest"]
+        self.think = think if thinking else None
         self.options = {**OPTIONS, "num_predict": num_predict}
 
     def verify_local_model(self, timeout: float) -> str:
@@ -76,7 +96,7 @@ class OllamaModel:
             if model.get("name") != self.name:
                 continue
             digest = model.get("digest", "")
-            if digest == MODEL_DIGEST:
+            if digest == self.digest:
                 return digest
             raise RunError("unexpected_model_digest")
         raise RunError("approved_model_missing")
@@ -91,6 +111,7 @@ class OllamaModel:
             "tools": tools,
             "stream": False,
             "options": self.options,
+            **({"think": self.think} if self.think is not None else {}),
             **({"format": response_schema} if response_schema is not None else {}),
         })
         message = response.get("message")
@@ -105,4 +126,8 @@ class OllamaModel:
         if response.get("done_reason") == "length":
             raise RunError("generation_limit")
         metrics = {key: response[key] for key in METRICS if type(response.get(key)) is int}
+        # Reasoning text is never kept or logged (constitution IV). Only its size is recorded.
+        thinking = message.get("thinking")
+        if isinstance(thinking, str) and thinking:
+            metrics["thinking_chars"] = len(thinking)
         return Turn(content, calls, metrics)

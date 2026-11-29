@@ -78,6 +78,10 @@ These block every user story.
 - [x] T036 [US1] After an early answer, require a structured search, read, or claim, and show claim progress only after both repositories are open. Result: worse on both tasks. Kept off.
 - [x] T033 [US1] Decide whether a loader's `getState()` call counts as the UI call. Decision 2026-11-29: it does not. The grader is unchanged and the claim check now rejects lines whose only store use is `getState()`.
 
+- [x] T037 [US1] Add approved-model selection with pinned digests and a thinking setting, and run stage 1: Qwen3 8B without thinking.
+- [ ] T038 [US1] Decide whether the Books fetch link also accepts the URL line, `useBookStore.js:12`, as the Writings list task accepts line 10.
+- [ ] T039 [US1] Stage 2: Qwen3 8B with thinking on.
+
 ### Checkpoint
 
 - [ ] T023 [US1] Run the best configuration on all five tasks twice and record SC-001 and SC-004 in docs/experiments/website-trace-checkpoint.md.
