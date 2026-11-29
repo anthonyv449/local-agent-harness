@@ -1,0 +1,603 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+
+from agent_harness.committed_sources import CommittedSources
+from agent_harness.fixtures import FixtureCatalog
+from agent_harness.ollama import MODEL_DIGEST, OllamaModel
+from agent_harness.runtime import RunError, Turn, run
+from agent_harness.skills import load_skill
+
+
+def call(name="read_text", **arguments):
+    return {"function": {"name": name, "arguments": arguments}}
+
+
+class ScriptedModel:
+    name = "fake"
+
+    def __init__(self, *turns):
+        self.turns = iter(turns)
+        self.requests = []
+
+    def chat(self, messages, tools, timeout):
+        self.requests.append((list(messages), tools))
+        turn = next(self.turns)
+        if isinstance(turn, RunError):
+            raise turn
+        return turn
+
+
+class AgentTests(TestCase):
+    def test_round_trip_and_metadata(self):
+        secret = "generated-fixture-marker"
+        model = ScriptedModel(Turn(calls=[call(file_id="demo")]), Turn(secret))
+        events = []
+        reader = mock.Mock(return_value=secret)
+        self.assertEqual(run(model, "Read demo", reader, events.append), secret)
+        reader.assert_called_once_with("demo")
+        self.assertEqual(model.requests[1][0][-1]["content"], secret)
+        self.assertEqual(events[2]["decision"], "allowed")
+        self.assertNotIn(secret, json.dumps(events))
+
+    def test_unknown_and_invalid_calls_have_no_effect(self):
+        for invalid in (call("write_text", file_id="demo"), call(file_id=3)):
+            with self.subTest(invalid=invalid):
+                reader = mock.Mock()
+                model = ScriptedModel(Turn(calls=[invalid]), Turn(calls=[invalid]))
+                with self.assertRaisesRegex(RunError, "repeated_tool_failure"):
+                    run(model, "task", reader, lambda _: None)
+                reader.assert_not_called()
+
+    def test_no_tools_baseline(self):
+        model = ScriptedModel(Turn("unknown"))
+        self.assertEqual(run(model, "task", None, lambda _: None), "unknown")
+        self.assertEqual(model.requests[0][1], [])
+
+    def test_required_fixtures_switch_to_answer_only_after_success(self):
+        a, b = call(file_id="a"), call(file_id="b")
+        for required, turns, expected_tools in (
+            ({"a"}, [Turn(calls=[a])], [True, False]),
+            ({"a", "b"}, [Turn(calls=[a]), Turn(calls=[b])], [True, True, False]),
+            ({"a", "b"}, [Turn(calls=[a, b])], [True, False]),
+        ):
+            with self.subTest(required=required, turns=len(turns)):
+                model = ScriptedModel(*turns, Turn("finished"))
+                result = run(model, "task", lambda key: key.upper(), lambda _: None,
+                             required_fixtures=frozenset(required))
+                self.assertEqual(result, "finished")
+                self.assertEqual([bool(tools) for _, tools in model.requests], expected_tools)
+                observations = [
+                    m["content"] for m in model.requests[-1][0] if m["role"] == "tool"
+                ]
+                self.assertEqual(observations, sorted(key.upper() for key in required))
+
+    def test_duplicate_reads_cannot_satisfy_another_fixture(self):
+        a = call(file_id="a")
+        model = ScriptedModel(Turn(calls=[a, a]), Turn("premature answer"))
+        with self.assertRaisesRegex(RunError, "required_fixtures_unread"):
+            run(model, "task", lambda _: "A", lambda _: None,
+                required_fixtures=frozenset({"a", "b"}))
+        self.assertTrue(model.requests[-1][1])
+
+    def test_failed_read_does_not_satisfy_requirement(self):
+        model = ScriptedModel(Turn(calls=[call(file_id="a")]), Turn("premature answer"))
+        with self.assertRaisesRegex(RunError, "required_fixtures_unread"):
+            run(model, "task", mock.Mock(side_effect=PermissionError), lambda _: None,
+                required_fixtures=frozenset({"a"}))
+
+    def test_answer_only_turn_cannot_dispatch_again(self):
+        a = call(file_id="a")
+        reader = mock.Mock(return_value="A")
+        model = ScriptedModel(Turn(calls=[a]), Turn(calls=[a]))
+        with self.assertRaisesRegex(RunError, "unexpected_final_tool_call"):
+            run(model, "task", reader, lambda _: None, required_fixtures=frozenset({"a"}))
+        reader.assert_called_once_with("a")
+
+    def test_discovery_passes_catalog_ids_to_the_model(self):
+        model = ScriptedModel(Turn(calls=[call("list_fixtures")]),
+                              Turn(calls=[call(file_id="demo")]), Turn("value"))
+        reader = mock.Mock(return_value="value")
+        events = []
+        self.assertEqual(run(model, "task", reader, events.append,
+                             list_fixtures=lambda: '["demo"]'), "value")
+        self.assertEqual(model.requests[1][0][-1]["content"], '["demo"]')
+        reader.assert_called_once_with("demo")
+        self.assertEqual(events[2]["tool"], "list_fixtures")
+
+    def test_discovery_rejects_arguments_and_unoffered_calls(self):
+        discovery = mock.Mock()
+        for invalid, callback in ((call("list_fixtures", path=".."), discovery),
+                                  (call("list_fixtures"), None)):
+            with self.subTest(invalid=invalid, offered=callback is not None):
+                model = ScriptedModel(Turn(calls=[invalid]), Turn(calls=[invalid]))
+                with self.assertRaisesRegex(RunError, "repeated_tool_failure"):
+                    run(model, "task", mock.Mock(), lambda _: None, list_fixtures=callback)
+        discovery.assert_not_called()
+
+    def test_selected_skill_is_loaded_without_changing_tool_access(self):
+        skill = load_skill("fixture-evidence")
+        model = ScriptedModel(Turn("answer"))
+        events = []
+        run(model, "task", None, events.append, skill=skill)
+        self.assertIn(skill[1], model.requests[0][0][0]["content"])
+        self.assertEqual(model.requests[0][1], [])
+        self.assertEqual(events[0]["skill"], "fixture-evidence")
+        with self.assertRaises(ValueError):
+            load_skill("../unknown")
+
+    def test_finish_evidence_requires_a_read_and_omits_final_tools(self):
+        finish = call("finish_evidence")
+        model = ScriptedModel(
+            Turn(calls=[finish]), Turn(calls=[call(file_id="demo")]),
+            Turn(calls=[finish]), Turn("value"),
+        )
+        events = []
+        answer = run(model, "task", lambda key: "value", events.append,
+                     allow_finish_evidence=True)
+        self.assertEqual(answer, "value")
+        finishes = [event["status"] for event in events if event.get("tool") == "finish_evidence"]
+        self.assertEqual(finishes, ["missing_evidence", "ok"])
+        self.assertEqual(model.requests[-1][1], [])
+        self.assertIn("value", [message["content"] for message in model.requests[-1][0]])
+
+    def test_finish_evidence_rejects_unoffered_and_batched_calls(self):
+        finish = call("finish_evidence")
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                both = Turn(calls=[finish, call(file_id="demo")])
+                model = ScriptedModel(both, Turn("answer without finish"))
+                records = []
+                run(model, "task", lambda key: "value", records.append,
+                    allow_finish_evidence=enabled)
+                self.assertTrue(model.requests[-1][1])
+                self.assertEqual(records[2]["decision"], "denied")
+
+    def test_tool_limit(self):
+        reader = mock.Mock()
+        model = ScriptedModel(Turn(calls=[call(file_id="demo")] * 5))
+        with self.assertRaisesRegex(RunError, "tool_limit"):
+            run(model, "task", reader, lambda _: None)
+        reader.assert_not_called()
+
+    def test_model_timeout_and_expired_run(self):
+        for error, seconds in (("model_timeout", 120), ("deadline", 0)):
+            with self.subTest(error=error):
+                events = []
+                with self.assertRaisesRegex(RunError, error):
+                    run(ScriptedModel(RunError("model_timeout")), "task", None,
+                        events.append, seconds=seconds)
+                self.assertEqual(events[-1]["outcome"], error)
+
+    def test_local_model_digest_must_match(self):
+        model = OllamaModel()
+        for digest in (MODEL_DIGEST, MODEL_DIGEST[:12] + "different"):
+            with self.subTest(digest=digest), mock.patch(
+                "agent_harness.ollama.request",
+                return_value={"models": [{"name": model.name, "digest": digest}]},
+            ):
+                if digest == MODEL_DIGEST:
+                    self.assertEqual(model.verify_local_model(1), digest)
+                else:
+                    with self.assertRaisesRegex(RunError, "unexpected_model_digest"):
+                        model.verify_local_model(1)
+
+    def test_adapter_maps_structured_chat(self):
+        calls = [call(file_id="demo")]
+        payload = {"done": True, "message": {"tool_calls": calls}, "eval_count": 5}
+        with mock.patch("agent_harness.ollama.request", return_value=payload) as request:
+            turn = OllamaModel().chat([], [], 3)
+        self.assertEqual(turn.calls, calls)
+        self.assertEqual(turn.metrics, {"eval_count": 5})
+        self.assertFalse(request.call_args.args[2]["stream"])
+
+    def test_adapter_rejects_malformed_response(self):
+        with mock.patch("agent_harness.ollama.request", return_value={"message": []}):
+            with self.assertRaisesRegex(RunError, "malformed_response"):
+                OllamaModel().chat([], [], 3)
+
+
+class FixtureTests(TestCase):
+    def test_reads_only_catalog_files(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "ok.txt").write_text("fixture", encoding="utf-8")
+            catalog = FixtureCatalog(root, {"ok": "ok.txt", "escape": "../private.txt"})
+            self.assertEqual(catalog.read("ok"), "fixture")
+            with mock.patch.object(Path, "open") as open_file:
+                for file_id in ("../ok.txt", "escape", "unknown"):
+                    with self.assertRaises(PermissionError):
+                        catalog.read(file_id)
+                open_file.assert_not_called()
+
+    def test_listing_uses_the_catalog_without_opening_files(self):
+        catalog = FixtureCatalog(Path.cwd(), {"b": "private-b.txt", "a": "private-a.txt"})
+        with mock.patch.object(Path, "open") as open_file:
+            self.assertEqual(json.loads(catalog.list_ids()), ["a", "b"])
+            open_file.assert_not_called()
+
+    def test_rejects_reparse_points_before_open(self):
+        catalog = FixtureCatalog(Path.cwd(), {"link": "link.txt"})
+        # Exercise the Windows attribute check without requiring symlink privileges.
+        directories = [path.stat() for path in (*reversed(catalog.root.parents), catalog.root)]
+        reparse = mock.Mock(st_mode=0o100644, st_file_attributes=1024)
+        with mock.patch.object(Path, "lstat", side_effect=[*directories, reparse]):
+            with mock.patch.object(Path, "open") as open_file:
+                with self.assertRaises(PermissionError):
+                    catalog.read("link")
+                open_file.assert_not_called()
+
+    def test_oversized_and_invalid_text(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            catalog = FixtureCatalog(root, {"demo": "demo.txt"})
+            for data, error in ((b"x" * 8193, ValueError), (b"\xff", UnicodeDecodeError)):
+                (root / "demo.txt").write_bytes(data)
+                with self.assertRaises(error):
+                    catalog.read("demo")
+
+
+class CommittedSourceTests(TestCase):
+    def test_literal_search_caps_a_file_and_keeps_stable_line_numbers(self):
+        sources = CommittedSources({"api/a.cs": "Books\n" * 30, "website/b.js": "\nbooks\n"})
+        matches = sources.call("search_source", {"query": "BOOKS"}).splitlines()
+        self.assertEqual(len(matches), 5)
+        self.assertEqual(matches[-1], "website/b.js:2: books")
+        self.assertEqual(sources.call("search_source", {"query": "B.*s"}), "No matches.")
+
+    def test_reads_are_bounded_to_the_approved_catalog(self):
+        sources = CommittedSources({"website/b.js": "zero\nfirst\nsecond"})
+        args = {"file_id": "website/b.js", "start_line": 2, "line_count": 1}
+        self.assertEqual(sources.call("read_source", args), "website/b.js:2: first")
+        with self.assertRaises(PermissionError):
+            sources.call("read_source", {**args, "file_id": "website/../.env"})
+        with self.assertRaises(ValueError):
+            sources.call("read_source", {**args, "line_count": 21})
+        with self.assertRaises(ValueError):
+            sources.call("read_source", {**args, "start_line": True})
+
+    def test_scoped_tools_are_offered_and_observed_by_the_runtime(self):
+        sources = CommittedSources({"website/b.js": "Books"})
+        model = ScriptedModel(Turn(calls=[call("search_source", query="Books")]), Turn("found"))
+        self.assertEqual(run(model, "trace", None, lambda _: None, sources=sources), "found")
+        messages, offered = model.requests[-1]
+        self.assertEqual([tool["function"]["name"] for tool in offered],
+                         ["search_source", "read_source"])
+        self.assertEqual(messages[-1]["content"], "website/b.js:1: Books")
+
+    def test_requires_successful_reads_from_both_repositories(self):
+        sources = CommittedSources({"website/ui.js": "UI", "api/server.cs": "API"})
+        def read(key, start=1):
+            return Turn(calls=[call("read_source", file_id=key, start_line=start, line_count=1)])
+
+        model = ScriptedModel(
+            read("website/ui.js"), read("api/server.cs", start=2),
+            Turn("early"), read("api/server.cs"), Turn("final"),
+        )
+        events = []
+        answer = run(model, "trace", None, events.append, sources=sources,
+                     required_source_repos=frozenset({"website", "api"}))
+        self.assertEqual(answer, "final")
+        self.assertIn("Missing repository reads: api.", model.requests[3][0][-1]["content"])
+        self.assertEqual(sum(e["event"] == "source_evidence_retry" for e in events), 1)
+        self.assertNotIn("website/ui.js", model.requests[0][0][0]["content"])
+
+    def test_stops_after_repeated_early_answers(self):
+        sources = CommittedSources({"api/server.cs": "API"})
+        with self.assertRaisesRegex(RunError, "required_source_repos_unread"):
+            run(ScriptedModel(Turn("early"), Turn("still early")), "trace", None,
+                lambda _: None, sources=sources, required_source_repos=frozenset({"api"}))
+
+    def test_focus_offers_only_read_for_one_turn_after_search_hits(self):
+        sources = CommittedSources({"website/ui.js": "Books"})
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]),
+            Turn(calls=[call("read_source", file_id="website/ui.js", start_line=1, line_count=1)]),
+            Turn("answer"),
+        )
+        events = []
+        run(model, "trace", None, events.append, sources=sources, focus_read_after_search=True)
+        names = [[tool["function"]["name"] for tool in tools] for _, tools in model.requests]
+        self.assertEqual(names, [["search_source", "read_source"], ["read_source"],
+                                 ["search_source", "read_source"]])
+        self.assertEqual([e["step"] for e in events if e["event"] == "source_read_focus"], [2])
+
+    def test_empty_search_keeps_the_regular_tools_available(self):
+        sources = CommittedSources({"website/ui.js": "Books"})
+        model = ScriptedModel(Turn(calls=[call("search_source", query="Missing")]), Turn("answer"))
+        run(model, "trace", None, lambda _: None, sources=sources, focus_read_after_search=True)
+        self.assertEqual(len(model.requests[1][1]), 2)
+
+    def test_focus_rejects_a_search_in_the_read_only_turn(self):
+        sources = CommittedSources({"website/ui.js": "Books"})
+        search = call("search_source", query="Books")
+        model = ScriptedModel(Turn(calls=[search]), Turn(calls=[search]))
+        with mock.patch.object(sources, "call", wraps=sources.call) as dispatch:
+            with self.assertRaisesRegex(RunError, "read_focus_violation"):
+                run(model, "trace", None, lambda _: None, sources=sources,
+                    focus_read_after_search=True)
+            dispatch.assert_called_once_with("search_source", {"query": "Books"})
+
+    def test_structured_recovery_dispatches_model_selected_read_after_premature_answer(self):
+        sources = CommittedSources({"website/ui.js": "Books", "api/route.cs": "GET"})
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]), Turn("early"),
+            Turn(calls=[call("read_source", file_id="api/route.cs", start_line=1, line_count=1)]),
+            Turn("answer"),
+        )
+        selection = mock.Mock(return_value=Turn(
+            calls=[call("read_source", file_id="website/ui.js", start_line=1, line_count=1)]
+        ))
+        events = []
+        self.assertEqual(run(
+            model, "trace", None, events.append, sources=sources,
+            required_source_repos=frozenset({"website", "api"}), select_source_read=selection,
+        ), "answer")
+        selection.assert_called_once()
+        self.assertEqual(sum(e["event"] == "structured_source_read_requested" for e in events), 1)
+        self.assertIn({"role": "tool", "tool_name": "read_source", "content": "website/ui.js:1: Books"},
+                      model.requests[-1][0])
+
+    def test_ranked_search_puts_route_and_function_attributes_first(self):
+        source = '\n'.join(['class Books', 'Books logger', 'Books config', 'Books variable',
+                            '[Function("SearchBooks")]',
+                            '[HttpTrigger("get", Route = "books")]'])
+        catalog = CommittedSources({"api/Books.cs": source}, rank_search_hits=True)
+        lines = catalog.call("search_source", {"query": "Books"}).splitlines()
+        self.assertEqual(lines[0], "File ID: api/Books.cs")
+        self.assertEqual(lines[1], '  5: [Function("SearchBooks")]')
+        self.assertEqual(lines[2], '  6: [HttpTrigger("get", Route = "books")]')
+        self.assertNotIn("Books logger", "\n".join(lines))
+
+    def test_intent_ranking_prioritizes_exact_identifiers_then_call_kind(self):
+        filler = "\n" * 8
+        catalog = CommittedSources({
+            "website/ui.js": "const useBookStoreMock = factory();\n"
+            + filler + "export const useBookStore = create();\n"
+            + filler + "useBookStore.getState().loadBooks();\n",
+        }, intent_search=True)
+        usage = catalog.call("search_source", {"query": "useBookStore", "intent": "usage"})
+        definition = catalog.call("search_source", {"query": "useBookStore", "intent": "definition"})
+        self.assertIn("useBookStore.getState().loadBooks()", usage)
+        self.assertIn("export const useBookStore", definition)
+        self.assertNotIn("useBookStoreMock", usage)
+        with self.assertRaises(ValueError):
+            catalog.call("search_source", {"query": "useBookStore", "intent": "invalid"})
+
+    def test_request_search_returns_nearby_request_path_and_balances_repositories(self):
+        catalog = CommittedSources({
+            **{f"api/handler{i}.cs": '[Function("books")]' for i in range(5)},
+            "website/store.js": 'const url = withApiPath("/books");\nfetch(url);',
+        }, intent_search=True)
+        result = catalog.call("search_source", {"query": "books", "intent": "request"})
+        self.assertIn("File ID: website/store.js | candidate lines 1-2", result)
+        self.assertIn('withApiPath("/books")', result)
+        self.assertIn("fetch(url)", result)
+        self.assertEqual(result.count("File ID:"), 4)
+
+    def test_citation_recovery_tracks_actual_lines_and_can_repair_without_tools(self):
+        sources = CommittedSources({"website/store.js": "one\ntwo\nthree"})
+        model = ScriptedModel(
+            Turn(calls=[call("read_source", file_id="website/store.js", start_line=2, line_count=20)]),
+            Turn("answer with no citation"),
+            Turn("answer with website/store.js:3"),
+        )
+
+        def check(answer, read_lines):
+            self.assertEqual(read_lines, {"website/store.js": {2, 3}})
+            return None if "website/store.js:3" in answer else ("Cite the observed line.", True)
+
+        events = []
+        answer = run(model, "trace", None, events.append, sources=sources, check_source_answer=check)
+        self.assertEqual(answer, "answer with website/store.js:3")
+        self.assertEqual(model.requests[-1][1], [])
+        self.assertEqual(sum(e["event"] == "source_citation_retry" for e in events), 1)
+
+    def test_missing_read_recovery_keeps_search_and_read_available(self):
+        sources = CommittedSources({"website/store.js": "one\ntwo"})
+        model = ScriptedModel(
+            Turn("unverified"), Turn(calls=[call(
+                "read_source", file_id="website/store.js", start_line=2, line_count=1
+            )]), Turn("verified"),
+        )
+
+        def check(answer, read_lines):
+            return None if read_lines else ("Read the frontend request.", False)
+
+        answer = run(model, "trace", None, lambda _: None, sources=sources,
+                     check_source_answer=check)
+        self.assertEqual(answer, "verified")
+        self.assertEqual(len(model.requests[1][1]), 2)
+
+    def test_missing_citation_evidence_can_trigger_a_structured_search(self):
+        sources = CommittedSources({"website/store.js": "fetch(url)"}, intent_search=True)
+        model = ScriptedModel(
+            Turn("unverified"),
+            Turn(calls=[call("read_source", file_id="website/store.js", start_line=1, line_count=1)]),
+            Turn("verified"),
+        )
+        action = mock.Mock(return_value=Turn(
+            calls=[call("search_source", query="fetch", intent="request")]
+        ))
+        events = []
+        answer = run(
+            model, "trace", None, events.append, sources=sources,
+            check_source_answer=lambda _, lines: None if lines else ("Find the request.", False),
+            select_source_action=action,
+        )
+        self.assertEqual(answer, "verified")
+        action.assert_called_once()
+        self.assertTrue(any(e["event"] == "structured_source_action_requested" for e in events))
+
+    def test_candidate_windows_are_distinct_bounded_and_adjacent(self):
+        lines = [f"line {n}" for n in range(1, 41)]
+        lines[9] = 'const url = withApiPath("/books");'
+        lines[10] = "fetch(url);"
+        lines[28] = 'const backup = withApiPath("/books");'
+        sources = CommittedSources(
+            {"website/books.js": "\n".join(lines)}, intent_search=True, candidate_reads=True,
+        )
+        result = sources.call("search_source", {"query": "books", "intent": "request"})
+        self.assertIn("Candidate C1 | File ID: website/books.js | candidate lines 7-15", result)
+        self.assertIn("Candidate C2 | File ID: website/books.js | candidate lines 26-34", result)
+        current = sources.resolve_candidate({"candidate_id": "C1"})
+        following = sources.resolve_candidate({"candidate_id": "C1", "window": "next"})
+        self.assertEqual(current, {"file_id": "website/books.js", "start_line": 7, "line_count": 9})
+        self.assertEqual(following, {"file_id": "website/books.js", "start_line": 16, "line_count": 6})
+        self.assertIn("website/books.js:11: fetch(url);", sources.call("read_source", current))
+        with self.assertRaises(PermissionError):
+            sources.resolve_candidate({"candidate_id": "../secret"})
+        with self.assertRaises(ValueError):
+            sources.resolve_candidate({"candidate_id": "C1", "window": "next-next"})
+        sources.reset_candidates()
+        with self.assertRaises(PermissionError):
+            sources.resolve_candidate({"candidate_id": "C1"})
+
+    def test_candidate_read_counts_only_actual_observed_lines(self):
+        sources = CommittedSources(
+            {"api/Books.cs": '\n[Function("Books")]\n[HttpTrigger("get", Route = "books")]'},
+            intent_search=True, candidate_reads=True,
+        )
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books", intent="handler")]),
+            Turn(calls=[call("read_candidate", candidate_id="C1")]),
+            Turn("cited"),
+        )
+        events = []
+        def check(answer, lines):
+            self.assertEqual(lines, {"api/Books.cs": {1, 2, 3}})
+            return None
+
+        self.assertEqual(run(
+            model, "trace", None, events.append, sources=sources,
+            required_source_repos=frozenset({"api"}), check_source_answer=check,
+        ), "cited")
+        self.assertEqual([t["function"]["name"] for t in model.requests[1][1]],
+                         ["search_source", "read_candidate"])
+        self.assertTrue(any(e.get("tool") == "read_candidate" and e.get("last_line") == 3
+                            for e in events))
+
+    def test_constrained_candidates_are_issued_and_repeats_return_a_hint(self):
+        sources = CommittedSources(
+            {"api/Books.cs": "Books"}, intent_search=True, candidate_reads=True,
+        )
+        read = Turn(calls=[call("read_candidate", candidate_id="C1")])
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]), read, read, Turn("answer")
+        )
+        events = []
+        answer = run(model, "trace", None, events.append, sources=sources, constrain_candidates=True)
+        self.assertEqual(answer, "answer")
+        self.assertEqual([t["function"]["name"] for t in model.requests[0][1]], ["search_source"])
+        offered = model.requests[1][1][-1]["function"]["parameters"]["properties"]
+        self.assertEqual(offered["candidate_id"]["enum"], ["C1"])
+        self.assertIn("already read", model.requests[-1][0][-1]["content"])
+        self.assertEqual([e["status"] for e in events if e.get("tool") == "read_candidate"],
+                         ["ok", "already_read"])
+
+    def test_unknown_candidate_can_trigger_one_structured_recovery(self):
+        sources = CommittedSources(
+            {"api/Books.cs": "Books"}, intent_search=True, candidate_reads=True,
+        )
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]),
+            Turn(calls=[call("read_candidate", candidate_id="C999")]),
+            Turn("answer"),
+        )
+
+        def select(messages, timeout):
+            self.assertIn("Choose an ID issued by search: C1.", messages[-1]["content"])
+            self.assertEqual(sources.candidate_ids(), ("C1",))
+            return Turn(calls=[call("read_candidate", candidate_id="C1")])
+
+        events = []
+        self.assertEqual(run(
+            model, "trace", None, events.append, sources=sources, constrain_candidates=True,
+            select_source_read=select,
+        ), "answer")
+        self.assertEqual(sum(e["event"] == "structured_source_read_requested" for e in events), 1)
+
+    def test_match_first_redirects_then_allows_adjacent_and_tracks_actual_lines(self):
+        lines = [f"line {n}" for n in range(1, 30)]
+        lines[9] = "Books"
+        sources = CommittedSources(
+            {"api/Books.cs": "\n".join(lines)}, intent_search=True, candidate_reads=True,
+        )
+        adjacent = Turn(calls=[call("read_candidate", candidate_id="C1", window="next")])
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]),
+            adjacent, adjacent, Turn("answer"),
+        )
+        events = []
+
+        def check(answer, reads):
+            self.assertEqual(reads["api/Books.cs"], set(range(7, 22)))
+            return None
+
+        answer = run(
+            model, "trace", None, events.append, sources=sources, constrain_candidates=True,
+            match_first=True, check_source_answer=check,
+        )
+        self.assertEqual(answer, "answer")
+        self.assertIn("Opened the match window first", model.requests[2][0][-1]["content"])
+        reads = [e for e in events if e.get("tool") == "read_candidate"]
+        self.assertEqual([(e["first_line"], e["last_line"]) for e in reads], [(7, 15), (16, 21)])
+        self.assertEqual(reads[0]["redirected_from"], "next")
+        self.assertNotIn("redirected_from", reads[1])
+
+    def test_match_first_still_rejects_an_unissued_candidate(self):
+        sources = CommittedSources(
+            {"api/Books.cs": "Books"}, intent_search=True, candidate_reads=True,
+        )
+        model = ScriptedModel(
+            Turn(calls=[call("search_source", query="Books")]),
+            Turn(calls=[call("read_candidate", candidate_id="C99", window="previous")]),
+            Turn("answer"),
+        )
+        events = []
+        run(model, "trace", None, events.append, sources=sources, match_first=True)
+        record = next(e for e in events if e.get("tool") == "read_candidate")
+        self.assertEqual(record["status"], "source_denied")
+
+    def test_handler_followup_schema_uses_only_new_route_candidates(self):
+        sources = CommittedSources({
+            "api/Books.cs": '[Function("SearchBooks")]\n[HttpTrigger("get", Route = "books")]',
+            "website/Books.js": 'const url = "/books";\nfetch(url);',
+        }, intent_search=True, candidate_reads=True)
+        sources.call("search_source", {"query": "books"})
+        prior = frozenset(sources.candidate_ids())
+        sources.call("search_source", {"query": "books", "intent": "handler"})
+        eligible = sources.route_candidates(prior)
+        self.assertEqual(len(eligible), 1)
+        self.assertNotIn(eligible[0], prior)
+        self.assertEqual(sources.resolve_candidate({"candidate_id": eligible[0]})["file_id"],
+                         "api/Books.cs")
+        restricted = sources.candidate_schema(eligible)["parameters"]["properties"]
+        self.assertEqual(restricted["candidate_id"]["enum"], list(eligible))
+        with self.assertRaises(ValueError):
+            sources.candidate_schema(("C999",))
+
+    def test_route_enumeration_ranks_plural_route_and_covers_its_trigger(self):
+        lines = [
+            '[Function("GetArticles")]',
+            'public async Task<HttpResponseData> GetArticles(',
+            '    [HttpTrigger(AuthorizationLevel.Anonymous,',
+            '        "get",',
+            '        Route = "articles/{slug?}")] HttpRequestData req)',
+            '    => await Load(req);',
+            '// Route = "article" is not a declaration.',
+        ]
+        sources = CommittedSources({
+            "api/ArticleFunctions.cs": "\n".join(lines),
+            "website/Article.js": 'const article = "articles";',
+        }, intent_search=True, candidate_reads=True, enumerate_routes=True)
+        result = sources.call("search_source", {"query": "Article", "intent": "handler"})
+        self.assertIn("GET articles/{slug?} | GetArticles", result)
+        self.assertNotIn("website/Article.js", result)
+        self.assertEqual(sources.route_candidates(frozenset()), ("C1",))
+        read = sources.resolve_candidate({"candidate_id": "C1"})
+        self.assertIn('api/ArticleFunctions.cs:5:         Route = "articles/{slug?}"',
+                      sources.call("read_source", read))
+        self.assertEqual(sources.call("search_source", {"query": "unrelated", "intent": "handler"}),
+                         "No matches.")

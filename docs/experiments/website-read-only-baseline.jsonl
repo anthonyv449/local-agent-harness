@@ -1,0 +1,7 @@
+{"event": "pilot", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}}
+{"run_id": "deab3078d1ee4e9c914fb26e7d46b139", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "deab3078d1ee4e9c914fb26e7d46b139", "event": "inference", "step": 1, "load_duration": 5267984100, "prompt_eval_count": 377, "prompt_eval_duration": 517373000, "eval_count": 22, "eval_duration": 322648000, "total_duration": 6115240700}
+{"run_id": "deab3078d1ee4e9c914fb26e7d46b139", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "deab3078d1ee4e9c914fb26e7d46b139", "event": "inference", "step": 2, "load_duration": 4286700, "prompt_eval_count": 414, "prompt_eval_duration": 75244000, "eval_count": 94, "eval_duration": 1425751000, "total_duration": 1511396500}
+{"run_id": "deab3078d1ee4e9c914fb26e7d46b139", "event": "finish", "outcome": "answer", "elapsed_s": 7.64100000000326}
+{"event": "checks", "component": true, "store": false, "client_path": false, "http_method": false, "handler": false, "ui_anchor": false, "store_anchor": false, "api_anchor": false}

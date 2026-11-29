@@ -1,0 +1,65 @@
+# Local Agent Harness
+
+A small Python agent that reads synthetic fixtures through a tool call and answers using local Ollama. The first feature is tracked under [Spec Kit](specs/001-fixture-agent/spec.md).
+
+## Run on Windows
+
+Use Python 3.12 and a running Ollama server on `127.0.0.1:11434`. Use a local-only Ollama configuration. For a dedicated Ollama session, set `OLLAMA_NO_CLOUD=1` in that process environment before starting it. The CLI checks the approved model digest against Ollama's local inventory before sending the task.
+
+From this repository:
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m agent_harness "What is the demo website release marker? The fixture ID is site-config."
+python -m unittest discover -s tests -v
+python benchmarks/fixture_baseline.py > fixture-baseline.jsonl
+```
+
+The model tag is `qwen3:4b-instruct-2507-q4_K_M`. If it is absent, download it with `ollama pull qwen3:4b-instruct-2507-q4_K_M` after authorizing the download. An optional editable install with `python -m pip install -e ".[dev]"` in a virtual environment adds the CLI entry point, pytest, and Ruff.
+
+The CLI writes its answer to stdout and JSON events plus any terminal error to stderr. `--seconds` controls the run deadline. The model can request only `read_text("site-config")`, which reads `site-config.txt` in the operator-selected `--fixture-root` directory. Use synthetic files in a directory you control. The catalog assumes no concurrent untrusted writers.
+
+## Read the loop
+
+Start in [runtime.py](src/agent_harness/runtime.py) and follow one model turn through the dispatch block. [fixtures.py](src/agent_harness/fixtures.py) decides which files the tool may open. The benchmark runs both with and without the tool and logs correctness and placement without storing the fixture values.
+
+## Require specific fixtures
+
+Pass `--require-fixture` once per required fixture. The built-in catalog includes `site-config` and `support-config`.
+
+```powershell
+python -m agent_harness --require-fixture site-config --require-fixture support-config "Return the release marker and support code verbatim."
+```
+
+Each successful read satisfies its own ID. The harness requests the final answer with an empty tool list after every required ID has been read. If the model answers early, the run reports `required_fixtures_unread`. Omitting the flag uses the original loop.
+
+## Discover approved fixtures
+
+Use `--discover` to expose the catalog IDs to the model through `list_fixtures()`. Add `--skill fixture-evidence` to load the bundled guidance for selecting and reading fixtures.
+
+```powershell
+python -m agent_harness --discover --skill fixture-evidence "Find the release marker and support code and return both verbatim."
+python benchmarks/fixture_discovery.py
+```
+
+See the [discovery benchmark](docs/experiments/fixture-discovery-v1.md) for measured tool selection and answer accuracy.
+
+## Read-only repository benchmark
+
+The repository pilot works against the approved committed snapshots. It does not inspect the working tree.
+
+From this directory, substitute the two approved checkout paths:
+
+```powershell
+python benchmarks/website_read_only.py --frontend <frontend-path> --api <api-path> --task books --generation-cap 1024 --require-repository-reads --structured-read-recovery --intent-search --check-source-citations
+```
+
+Use `--task article` for the Article trace. With intent search enabled, `search_source` accepts an optional `intent` of `definition`, `usage`, `request`, or `handler`. It returns grouped candidate windows. Citation recovery checks the source lines the run actually opened. It can ask the model to choose a structured read or a refined search when evidence is missing, or request a tool-free citation repair when the source was already read.
+
+Add `--candidate-reads` with `--intent-search` to select search windows by ID. In this mode `read_candidate` replaces the manual range tool. Read the suggested window with `{"candidate_id":"C1"}`, or request its immediate neighbor with `"window":"previous"` or `"window":"next"`. Candidate IDs are issued by search and scoped to the run. Only opened lines count toward citation validation.
+
+Add `--constrain-candidates` to offer only issued IDs in the candidate-selection schema. If the model proposes an unknown ID, the harness rejects it and can try one structured reselection. If the requested window is already fully read, the tool points to the prior observation and suggests another candidate or an adjacent window.
+
+Add `--match-first` to open a candidate's match window before either adjacent window. When the model requests an adjacent window first, the harness opens the match window and reports the redirect. A later request can open the adjacent window. Both calls count against the normal tool budget.
+
+Add `--handler-intent-recovery` with constrained candidates and citation checks to test targeted recovery for an unread backend route. The model chooses a short search term. The harness applies handler intent and limits the follow-up read selection to newly returned windows containing a route declaration.

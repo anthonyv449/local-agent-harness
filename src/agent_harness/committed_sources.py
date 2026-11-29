@@ -1,0 +1,319 @@
+"""Read-only access to an operator-selected set of committed source files."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+SEARCH_INTENTS = ("auto", "definition", "usage", "request", "handler")
+SEARCH = {
+    "name": "search_source",
+    "description": "Search approved source files by a short literal identifier. Returns file IDs and line numbers.",
+    "parameters": {
+        "type": "object", "properties": {"query": {"type": "string", "description": "One code identifier or short literal."}},
+        "required": ["query"], "additionalProperties": False,
+    },
+}
+READ = {
+    "name": "read_source",
+    "description": "Read numbered lines from a file ID returned by search_source.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "file_id": {"type": "string"}, "start_line": {"type": "integer"},
+            "line_count": {"type": "integer", "minimum": 1, "maximum": 20},
+        },
+        "required": ["file_id", "start_line", "line_count"], "additionalProperties": False,
+    },
+}
+READ_CANDIDATE = {
+    "name": "read_candidate",
+    "description": "Open a search candidate by ID. Optionally read its adjacent window.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "candidate_id": {"type": "string"},
+            "window": {"type": "string", "enum": ["match", "previous", "next"]},
+        },
+        "required": ["candidate_id"], "additionalProperties": False,
+    },
+}
+TOOLS = [{"type": "function", "function": definition} for definition in (SEARCH, READ)]
+INTENT_SEARCH = {
+    **SEARCH,
+    "description": "Find source by identifier or literal. Optionally rank matches by intent.",
+    "parameters": {
+        **SEARCH["parameters"],
+        "properties": {
+            **SEARCH["parameters"]["properties"],
+            "intent": {"type": "string", "enum": list(SEARCH_INTENTS)},
+        },
+    },
+}
+
+
+class CommittedSources:
+    def __init__(
+        self, files: dict[str, str], *, rank_search_hits: bool = False,
+        intent_search: bool = False, candidate_reads: bool = False,
+        enumerate_routes: bool = False,
+    ):
+        self._files = {key: text.splitlines() for key, text in files.items()}
+        self.rank_search_hits = rank_search_hits
+        if candidate_reads and not intent_search:
+            raise ValueError("Candidate reads need grouped source search.")
+        self.intent_search = intent_search
+        self.candidate_reads = candidate_reads
+        self.enumerate_routes = enumerate_routes
+        self._candidates: dict[str, tuple[str, int, int]] = {}
+
+    def reset_candidates(self) -> None:
+        self._candidates.clear()
+
+    def candidate_ids(self) -> tuple[str, ...]:
+        return tuple(self._candidates)
+
+    def route_candidates(self, prior_ids: frozenset[str]) -> tuple[str, ...]:
+        return tuple(
+            candidate for candidate, (file_id, start, end) in self._candidates.items()
+            if candidate not in prior_ids and re.search(
+                r"\broute\s*=", "\n".join(self._files[file_id][start - 1:end]), re.I
+            )
+        )
+
+    def candidate_schema(self, allowed_ids: tuple[str, ...] | None = None) -> dict:
+        ids = self.candidate_ids() if allowed_ids is None else allowed_ids
+        if not ids or not set(ids) <= self._candidates.keys():
+            raise ValueError("Search must issue a candidate before a read.")
+        parameters = READ_CANDIDATE["parameters"]
+        return {
+            **READ_CANDIDATE,
+            "parameters": {
+                **parameters,
+                "properties": {
+                    **parameters["properties"],
+                    "candidate_id": {"type": "string", "enum": list(ids)},
+                },
+            },
+        }
+
+    def resolve_candidate(self, args: object) -> dict:
+        if not self.candidate_reads or not isinstance(args, dict):
+            raise ValueError("Candidate read is unavailable.")
+        if "candidate_id" not in args or set(args) - {"candidate_id", "window"}:
+            raise ValueError("Invalid candidate arguments.")
+        key, window = args["candidate_id"], args.get("window", "match")
+        if not isinstance(key, str) or key not in self._candidates:
+            raise PermissionError("Candidate ID was not issued by search.")
+        file_id, start, end = self._candidates[key]
+        if window == "previous":
+            start, end = max(1, start - 6), start - 1
+        elif window == "next":
+            start, end = end + 1, min(len(self._files[file_id]), end + 6)
+        elif window != "match":
+            raise ValueError("Invalid adjacent window.")
+        if start > end:
+            raise ValueError("No adjacent lines in that direction.")
+        return {"file_id": file_id, "start_line": start, "line_count": end - start + 1}
+
+    @classmethod
+    def load(
+        cls, snapshots: dict[str, tuple[Path, str, tuple[str, ...]]], *,
+        rank_search_hits: bool = False, intent_search: bool = False, candidate_reads: bool = False,
+        enumerate_routes: bool = False,
+    ):
+        git = shutil.which("git")
+        if git is None:
+            raise ValueError("Git is required.")
+        env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1",
+                   GIT_OPTIONAL_LOCKS="0")
+        files = {}
+        for repo, (root, commit, paths) in snapshots.items():
+            if not re.fullmatch(r"[0-9a-f]{40}", commit):
+                raise ValueError("Expected a pinned Git commit.")
+            for path in paths:
+                ref = f"{commit}:{path}"
+                command = [git, "-C", str(root), "cat-file"]
+                options = {"check": True, "capture_output": True, "timeout": 5, "env": env}
+                size = int(subprocess.run([*command, "-s", ref], **options).stdout)
+                if size > 64 * 1024:
+                    raise ValueError("Approved source exceeds size limit.")
+                blob = subprocess.run([*command, "blob", ref], **options).stdout
+                files[f"{repo}/{path}"] = blob.decode("utf-8-sig")
+        return cls(files, rank_search_hits=rank_search_hits, intent_search=intent_search,
+                   candidate_reads=candidate_reads, enumerate_routes=enumerate_routes)
+
+    def call(self, name: str, args: object) -> str:
+        if not isinstance(args, dict):
+            raise ValueError("Expected an argument object.")
+        search_keys = {"query", "intent"} if self.intent_search else {"query"}
+        if name == "search_source" and "query" in args and set(args) <= search_keys:
+            query = args["query"]
+            if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
+                raise ValueError("Invalid literal query.")
+            query = query.casefold().strip()
+            if self.intent_search:
+                intent = args.get("intent", "auto")
+                if intent not in SEARCH_INTENTS:
+                    raise ValueError("Invalid search intent.")
+                if intent == "handler" and self.enumerate_routes:
+                    return self._route_search(query)
+                return self._intent_search(query, intent)
+            if self.rank_search_hits:
+                return self._ranked_search(query)
+            matches = []
+            for key, lines in sorted(self._files.items()):
+                file_matches = 0
+                for number, line in enumerate(lines, 1):
+                    if query in line.casefold():
+                        matches.append(f"{key}:{number}: {line[:240]}")
+                        file_matches += 1
+                        if len(matches) == 16:
+                            return "\n".join(matches)
+                        if file_matches == 4:
+                            break
+            return "\n".join(matches) or "No matches."
+        if name == "read_source" and set(args) == {"file_id", "start_line", "line_count"}:
+            key, start, count = (args[k] for k in ("file_id", "start_line", "line_count"))
+            if not isinstance(key, str) or key not in self._files:
+                raise PermissionError("Source ID is outside the approved catalog.")
+            if type(start) is not int or type(count) is not int or start < 1 or not 1 <= count <= 20:
+                raise ValueError("Invalid line range.")
+            lines = self._files[key][start - 1:start - 1 + count]
+            return "\n".join(f"{key}:{number}: {line[:240]}"
+                             for number, line in enumerate(lines, start)) or "No lines in range."
+        raise ValueError("Unknown tool or extra arguments.")
+
+
+    def _ranked_search(self, query: str) -> str:
+        def priority(line: str) -> int:
+            if re.search(r"\broute\s*=|\[\s*(?:function|httptrigger)\s*\(", line, re.I):
+                return 0
+            if re.search(r"\b(?:function|export|public|async)\b", line, re.I):
+                return 1
+            return 2
+
+        files = []
+        for key, lines in sorted(self._files.items()):
+            hits = [(priority(line), number, line)
+                    for number, line in enumerate(lines, 1) if query in line.casefold()]
+            if hits:
+                files.append((min(hit[0] for hit in hits), key, sorted(hits)))
+        results = []
+        for _, key, hits in sorted(files)[:4]:
+            candidates = "\n".join(f"  {number}: {line.strip()[:160]}"
+                                   for _, number, line in hits[:3])
+            results.append(f"File ID: {key}\n{candidates}")
+        return "\n".join(results) or "No matches."
+
+
+    def _intent_search(self, query: str, intent: str) -> str:
+        exact = re.compile(r"(?<![\w$])" + re.escape(query) + r"(?![\w$])")
+
+        def priority(line: str) -> int:
+            route = re.search(r"\broute\s*=|\[\s*(?:function|httptrigger)\s*\(", line, re.I)
+            definition = re.search(r"\b(?:function|export|public|class)\b", line, re.I)
+            request = re.search(r"\b(?:fetch|withApiPath|axios(?:\.\w+)?|sendAsync)\s*\(", line, re.I)
+            call = re.search(r"[\w$.)]+\s*\(", line)
+            preferred = {
+                "auto": route or definition or request,
+                "definition": definition,
+                "usage": call and not definition and not route,
+                "request": request,
+                "handler": route,
+            }
+            return 0 if preferred[intent] else 1
+
+        files = []
+        for key, lines in self._files.items():
+            hits = sorted(
+                (0 if exact.search(line.casefold()) else 1, priority(line), number)
+                for number, line in enumerate(lines, 1) if query in line.casefold()
+            )
+            if hits:
+                files.append((hits[0][:2], key, hits))
+
+        # Give each repository one slot before filling the remaining slots by rank.
+        by_rank = sorted(files)
+        first_by_repo = {}
+        for item in by_rank:
+            first_by_repo.setdefault(item[1].split("/", 1)[0], item)
+        chosen = list(first_by_repo.values())[:4]
+        chosen.extend(item for item in by_rank if item not in chosen and len(chosen) < 4)
+        results = []
+        windows = []
+        for _, key, hits in chosen:
+            selected = []
+            for _, _, number in hits:
+                start, end = max(1, number - 3), min(len(self._files[key]), number + 5)
+                if any(start <= old_end and end >= old_start for _, old_start, old_end in selected):
+                    continue
+                selected.append((number, start, end))
+                if len(selected) == 2:
+                    break
+            windows.append((key, selected))
+        for rank in range(2):
+            for key, selections in windows:
+                if rank >= len(selections):
+                    continue
+                number, start, end = selections[rank]
+                lines = self._files[key]
+                excerpt = "\n".join(f"  {n}: {lines[n - 1].strip()[:120]}"
+                                    for n in range(max(1, number - 1), min(len(lines), number + 1) + 1))
+                label = self._candidate_label(key, start, end)
+                results.append(f"{label}File ID: {key} | candidate lines {start}-{end}\n{excerpt}")
+        return "\n".join(results) or "No matches."
+
+
+    def _candidate_label(self, file_id: str, start: int, end: int) -> str:
+        if not self.candidate_reads:
+            return ""
+        candidate_id = f"C{len(self._candidates) + 1}"
+        self._candidates[candidate_id] = (file_id, start, end)
+        return f"Candidate {candidate_id} | "
+
+    def _route_search(self, query: str) -> str:
+        term = re.sub(r"[^\w]", "", query)
+        if not term:
+            return "No matches."
+        routes = []
+        for key, lines in self._files.items():
+            if not key.lower().endswith(".cs"):
+                continue
+            for index, line in enumerate(lines):
+                if not re.match(r"^\s*\[\s*HttpTrigger\s*\(", line):
+                    continue
+                attribute = "\n".join(lines[index:index + 6]).split(")]", 1)[0]
+                route = re.search(r'\bRoute\s*=\s*"([^"\r\n]+)"', attribute)
+                if route is None:
+                    continue
+                path = route[1]
+                method_names = re.findall(
+                    r'"(get|post|put|patch|delete|head|options)"', attribute[:route.start()], re.I
+                )
+                first = max(0, index - 12)
+                handler = ""
+                for declaration in range(index - 1, first - 1, -1):
+                    match = re.match(r'^\s*\[\s*Function\s*\(\s*"([^"]+)"', lines[declaration])
+                    if match:
+                        first, handler = declaration, match[1]
+                        break
+                segments = re.findall(r"[\w-]+", path.casefold().split("{", 1)[0])
+                route_name = "".join(segments)
+                handler_name = re.sub(r"[^\w]", "", handler.casefold())
+                if term in segments:
+                    priority = 0
+                elif term in route_name:
+                    priority = 1
+                elif term in handler_name:
+                    priority = 2
+                else:
+                    continue
+                end = min(len(lines), index + 5)
+                methods = "/".join(method.upper() for method in method_names) or "HTTP"
+                routes.append((priority, key, first + 1, end, methods, path, handler))
+        return "\n".join(
+            f"{self._candidate_label(key, start, end)}File ID: {key} | candidate lines {start}-{end}"
+            f" | {methods} {path} | {handler or 'handler name unavailable'}"
+            for _, key, start, end, methods, path, handler in sorted(routes)[:6]
+        ) or "No matches."

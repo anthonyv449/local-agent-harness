@@ -1,0 +1,5 @@
+{"event": "pilot", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}, "mode": "evidence_control"}
+{"run_id": "592bf16bb68f4fcc9035a0164e131c0c", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": false, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "592bf16bb68f4fcc9035a0164e131c0c", "event": "inference", "step": 1, "load_duration": 5420500, "prompt_eval_count": 908, "prompt_eval_duration": 22561000, "eval_count": 216, "eval_duration": 3431355000, "total_duration": 3465287300}
+{"run_id": "592bf16bb68f4fcc9035a0164e131c0c", "event": "finish", "outcome": "answer", "elapsed_s": 3.485000000000582}
+{"event": "checks", "component": true, "store": true, "client_path": true, "http_method": true, "handler": true, "ui_anchor": true, "store_anchor": true, "api_anchor": true}

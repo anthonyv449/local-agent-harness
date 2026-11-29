@@ -1,0 +1,5 @@
+{"event": "pilot", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}}
+{"run_id": "d1b796114a6e48b6b276b820b088102f", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "d1b796114a6e48b6b276b820b088102f", "event": "inference", "step": 1, "load_duration": 5342500, "prompt_eval_count": 407, "prompt_eval_duration": 423834000, "eval_count": 20, "eval_duration": 292129000, "total_duration": 748231300}
+{"run_id": "d1b796114a6e48b6b276b820b088102f", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 929}
+{"run_id": "d1b796114a6e48b6b276b820b088102f", "event": "finish", "outcome": "generation_limit", "elapsed_s": 9.281000000002678}

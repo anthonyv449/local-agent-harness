@@ -1,0 +1,24 @@
+{"event": "pilot", "model": "qwen3:4b-instruct-2507-q4_K_M", "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0", "runtime": "0.40.19", "options": {"num_ctx": 4096, "num_predict": 1024, "temperature": 0, "seed": 42}, "commits": {"website": "bc8b54fc321bc1d521a2204c035fa7d72fd3ca91", "api": "e5ab641ca461aff4d019f3d967abd5f69d4da85b"}, "mode": "native_tools", "require_repository_reads": true, "focus_read_after_search": false, "structured_read_recovery": true, "rank_search_hits": true, "intent_search": true, "check_source_citations": true}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "start", "model": "qwen3:4b-instruct-2507-q4_K_M", "tools_enabled": true, "deadline_s": 120, "required_fixture_count": 0, "skill": null}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 1, "load_duration": 4278600, "prompt_eval_count": 456, "prompt_eval_duration": 659694000, "eval_count": 26, "eval_duration": 385440000, "total_duration": 1057301900}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 1, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 670}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 2, "load_duration": 4727400, "prompt_eval_count": 718, "prompt_eval_duration": 381007000, "eval_count": 26, "eval_duration": 393483000, "total_duration": 786491100}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 2, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 11}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 3, "load_duration": 5793400, "prompt_eval_count": 761, "prompt_eval_duration": 89448000, "eval_count": 26, "eval_duration": 400270000, "total_duration": 504150600}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 3, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 912}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 4, "load_duration": 4725200, "prompt_eval_count": 1099, "prompt_eval_duration": 1308861000, "eval_count": 314, "eval_duration": 5104631000, "total_duration": 6428401700}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "source_evidence_retry", "step": 4, "missing": 2}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "source_read_focus", "step": 5}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "structured_source_read_requested", "step": 5}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 5, "load_duration": 5409000, "prompt_eval_count": 1172, "prompt_eval_duration": 3047894000, "eval_count": 27, "eval_duration": 475665000, "total_duration": 3581548800}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 5, "index": 0, "tool": "read_source", "decision": "allowed", "status": "ok", "bytes": 498}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 6, "load_duration": 4164000, "prompt_eval_count": 1610, "prompt_eval_duration": 1335674000, "eval_count": 45, "eval_duration": 734918000, "total_duration": 2172147900}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 6, "index": 0, "tool": "read_source", "decision": "allowed", "status": "ok", "bytes": 1118}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 7, "load_duration": 4864800, "prompt_eval_count": 1965, "prompt_eval_duration": 2172668000, "eval_count": 341, "eval_duration": 5877207000, "total_duration": 8068037000}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "source_citation_retry", "step": 7, "citation_only": false}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 8, "load_duration": 5810200, "prompt_eval_count": 2045, "prompt_eval_duration": 754007000, "eval_count": 26, "eval_duration": 440401000, "total_duration": 1214847700}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "tool", "step": 8, "index": 0, "tool": "search_source", "decision": "allowed", "status": "ok", "bytes": 337}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 9, "load_duration": 5243500, "prompt_eval_count": 2190, "prompt_eval_duration": 1037060999, "eval_count": 354, "eval_duration": 6188678000, "total_duration": 7244671500}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "source_citation_retry", "step": 9, "citation_only": false}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "inference", "step": 10, "load_duration": 4243700, "prompt_eval_count": 2270, "prompt_eval_duration": 819993000, "eval_count": 426, "eval_duration": 7508128000, "total_duration": 8346056300}
+{"run_id": "5921de4c80b04514b840e8b74f4f83eb", "event": "finish", "outcome": "unverified_source_citations", "elapsed_s": 39.46899999999732}
