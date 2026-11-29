@@ -30,7 +30,7 @@ $base = '--frontend','<website checkout>','--api','<api checkout>','--generation
 | Phase | Run | Expected |
 |---|---|---|
 | 1. Shared allowlist | `$base --shared-allowlist --task books`, then `article` | New baseline traces recorded. Coverage may fall below the pilot's. |
-| 2. Lock held-out tasks | Offline tests only | Tests confirm the held-out answers exist and are not used by default runs. |
+| 2. Lock held-out tasks | Offline tests only. Expected lines are in [research.md](research.md#held-out-tasks). | Tests confirm the held-out answers exist and are not used by default runs. |
 | 3. Budget test | `$base --shared-allowlist --link-checklist --tool-budget 12` | Shows whether the checklist's losses came from running out of calls. |
 | 4. Reserved recovery | `$base --shared-allowlist --tool-budget 9 --recovery-budget 3 --recover-missing-links` | Recovery events appear, and route recovery runs even when exploration used its calls. |
 | 5. Link claims | Phase 4 flags plus `--claim-links` | Claim events show accepted and rejected claims. The answer-only turn follows three accepted claims. |

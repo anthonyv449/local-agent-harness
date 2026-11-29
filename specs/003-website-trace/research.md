@@ -4,11 +4,17 @@ Decisions draw on the pilot notes in `docs/experiments` and on a review of the p
 
 ## Held-out tasks
 
-- **Decision** Use three held-out tasks.
-  1. *Article viewed* (main). The article store posts to `/articles/viewed` (`useArticleStore.js:63`), served by `POST articles/viewed` in `Publishers/ArticleViewPublisher.cs:23`. The UI line that triggers it is found while locking the answer.
-  2. *Writings list* (near transfer). `writings/index.js` loads the list through `withApiPath("/articles")` (`useArticleStore.js:10`), served by `GET articles/{slug?}` (`ArticleFunctions.cs:41`) without a slug.
-  3. *No backend* (negative control). The Resume screen. Neither the Resume nor Home store calls `withApiPath` at the pinned commit. The correct answer reports that no API handler serves the screen. Confirm while locking the answer, and score separately because it has no three links.
-- **Rationale** The main task differs from the tuned tasks in ways that matter. The handler is in a subfolder, the method is POST, and its route is easy to confuse with `articles/{slug?}`. The near task shows whether a strategy carries over to a related screen. The control tests the instruction to say when a fact is unavailable.
+- **Decision** Use three held-out tasks. Expected lines were confirmed at the pinned commits.
+
+| Task | UI call | Frontend request | Backend route and handler |
+|---|---|---|---|
+| *Article viewed* (main) | `remotes/writings/Article.js:24` `articleStore.postArticleView(article)` in the route loader | `remotes/writings/store/useArticleStore.js:63` `fetch(withApiPath("/articles/viewed"))`, POST | `api/Publishers/ArticleViewPublisher.cs:23` `POST articles/viewed`, handler `PublishArticleView` (line 21–22) |
+| *Writings list* (near transfer) | `remotes/writings/index.js:22` `loadArticles()` in the route loader | `remotes/writings/store/useArticleStore.js:10–11` `withApiPath("/articles", …)` then `fetch(url)` | `api/ArticleFunctions.cs:41` `GET articles/{slug?}`, called without a slug |
+| *No backend* (negative control) | `remotes/resume/index.js:8` `fetchResume()` in the route loader | `remotes/resume/store/useResumeStore.js:12` `fetch(withHostPath("/resume.md"))` | None. The file comes from the host path (static storage), not an API handler. |
+
+- **Rationale** The main task differs from the tuned tasks in ways that matter. The handler is in a subfolder, the method is POST, and its route is easy to confuse with `articles/{slug?}`. The near task shows whether a strategy carries over to a related screen. The control tests the instruction to say when a fact is unavailable, and that `withHostPath` is not mistaken for an API call.
+- **Caveat** The article-viewed UI call sits in the same loader as the Article task's UI anchor (`Article.js:19`), five lines away. A window tuned on Article may cover both, so the UI link is a weak held-out test for this task. The request and route links remain independent.
+- **Scoring the control** Pass if the answer names the loader call and the host-path fetch, and states that no API handler serves the screen. Fail if it names any API route.
 - **Alternatives** Users and Auth routes exist in the API, but no frontend screen in `remotes/` calls them at this commit, so they cannot form a three-link trace. They stay in the allowlist as distractors.
 
 ## Locking and using held-out answers
