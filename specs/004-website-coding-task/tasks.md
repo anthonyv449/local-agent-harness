@@ -10,19 +10,19 @@
 
 ## Phase 1 — Setup
 
-- [ ] T001 Add `benchmarks/coding_tasks.py` with the `books-store-test` task: commit, task text, readable files, writable files, and test command, from research.md.
-- [ ] T002 Add a harness-owned working-copy root setting with a default outside the owner's checkouts, and refuse any root inside them.
+- [x] T001 Add `benchmarks/coding_tasks.py` with the `books-store-test` task: commit, task text, readable files, writable files, and test command, from research.md.
+- [x] T002 Add a harness-owned working-copy root setting with a default outside the owner's checkouts, and refuse any root inside them.
 
 ## Phase 2 — Foundational
 
 These block every user story.
 
-- [ ] T003 Add `src/agent_harness/workspace.py` with base-copy preparation (clone, checkout, `npm ci`), recorded lockfile hash and dependency count, and a check before each run.
-- [ ] T004 Add fresh working copies per run: copy tracked files, link `node_modules` to the base copy, and delete or keep after grading.
-- [ ] T005 Add the owner-checkout check: record `git status --porcelain` and HEAD before and after each run and fail the run on any difference.
-- [ ] T006 [P] Add offline tests with temporary Git repositories for T003–T005.
+- [x] T003 Add `src/agent_harness/workspace.py` with base-copy preparation (clone, checkout, `npm ci`), recorded lockfile hash and dependency count, and a check before each run.
+- [x] T004 Add fresh working copies per run: copy tracked files, link `node_modules` to the base copy, and delete or keep after grading.
+- [x] T005 Add the owner-checkout check: record `git status --porcelain` and HEAD before and after each run and fail the run on any difference.
+- [x] T006 [P] Add offline tests with temporary Git repositories for T003–T005.
 
-**Checkpoint** Working copies exist and the owner's checkout is provably untouched.
+**Checkpoint** Working copies exist and the owner's checkout is provably untouched. Done 2026-11-29: base copies live under `~/.local-agent-harness/work`, each run gets `runs/<id>/copy` and `runs/<id>/meta`, and the Jest integration test (`LAH_WEBSITE`) confirms the guard and an unchanged owner checkout.
 
 ## Phase 3 — User Story 2: writes stay inside the boundary (P1)
 
@@ -30,11 +30,11 @@ These block every user story.
 
 **Independent test** `python -m unittest discover -s tests` passes the refusal tests.
 
-- [ ] T007 [US2] Add `read_file` and `write_file` from contracts/coding-tools.md, with path checks after resolving links and `..`, and the 16 KiB cap.
-- [ ] T008 [US2] Add `src/agent_harness/commands.py` with the fixed test command, a timeout, an output cap, and Jest's JSON result counts.
-- [ ] T009 [US2] Add the harness Jest configuration and network-guard setup file that make `http`, `https`, `net`, and the global `fetch` throw.
-- [ ] T010 [P] [US2] Add refusal tests: paths outside the allowlist, `..` and link escapes, oversized content, and any command other than the fixed one.
-- [ ] T011 [P] [US2] Add a test that a Jest test making a real request fails under the guard.
+- [x] T007 [US2] Add `read_file` and `write_file` from contracts/coding-tools.md, with path checks after resolving links and `..`, and the 16 KiB cap.
+- [x] T008 [US2] Add `src/agent_harness/commands.py` with the fixed test command, a timeout, an output cap, and Jest's JSON result counts.
+- [x] T009 [US2] Add the harness Jest configuration and network-guard setup file that make `http`, `https`, `net`, and the global `fetch` throw.
+- [x] T010 [P] [US2] Add refusal tests: paths outside the allowlist, `..` and link escapes, oversized content, and any command other than the fixed one.
+- [x] T011 [P] [US2] Add a test that a Jest test making a real request fails under the guard.
 
 ## Phase 4 — User Story 1: make a scoped change that passes tests (P1)
 

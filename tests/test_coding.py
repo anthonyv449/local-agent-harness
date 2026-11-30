@@ -1,0 +1,196 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+
+from agent_harness.commands import GUARD, jest_config
+from agent_harness.workspace import (
+    MAX_WRITE, WorkingCopy, check_root, owner_snapshot, prepare_base, verify_base,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+import coding_tasks  # noqa: E402
+
+FAKE_INSTALL = [sys.executable, "-c",
+                "import pathlib; p = pathlib.Path('node_modules/pkg'); p.mkdir(parents=True); "
+                "(p / 'index.js').write_text('module.exports = 1')"]
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+class Owner:
+    """A temporary owner checkout with one commit, ignored node_modules, and an uncommitted edit."""
+
+    def __init__(self, folder: Path):
+        self.path = folder / "owner"
+        self.path.mkdir()
+        git(self.path, "init", "-q")
+        git(self.path, "config", "user.email", "t@example.invalid")
+        git(self.path, "config", "user.name", "T")
+        (self.path / "store.js").write_text("export const a = 1;\n", encoding="utf-8")
+        (self.path / "package-lock.json").write_text("{}", encoding="utf-8")
+        (self.path / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+        (self.path / "tests").mkdir()
+        (self.path / "tests" / "keep.txt").write_text("x", encoding="utf-8")
+        git(self.path, "add", ".")
+        git(self.path, "commit", "-q", "-m", "pinned")
+        self.commit = git(self.path, "rev-parse", "HEAD")
+        (self.path / "store.js").write_text("export const a = 2; // owner's work in progress\n", encoding="utf-8")
+
+
+class WorkspaceTests(TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.folder = Path(self.temp.name)
+        self.owner = Owner(self.folder)
+        self.root = self.folder / "work"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def copy(self, readable=("store.js",), writable=("tests/new.test.js",)):
+        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=FAKE_INSTALL)
+        return WorkingCopy.create(base, self.root, readable=readable, writable=writable)
+
+    def test_runs_leave_the_owner_checkout_unchanged(self):
+        before = owner_snapshot(self.owner.path)
+        work = self.copy()
+        work.write({"path": "tests/new.test.js", "content": "test('x', () => {});\n"})
+        work.delete()
+        self.assertEqual(owner_snapshot(self.owner.path), before)
+        self.assertIn("store.js", before["status"])
+
+    def test_copy_uses_the_pinned_commit_and_links_dependencies(self):
+        work = self.copy()
+        self.assertEqual((work.root / "store.js").read_text(encoding="utf-8"), "export const a = 1;\n")
+        self.assertTrue((work.root / "node_modules" / "pkg" / "index.js").is_file())
+        self.assertEqual(work.changed_files(), [])
+        work.delete()
+        self.assertTrue((work.base / "node_modules" / "pkg" / "index.js").is_file())
+        self.assertFalse(work.root.parent.exists())
+
+    def test_base_check_catches_changes(self):
+        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=FAKE_INSTALL)
+        (base / "node_modules" / "pkg" / "extra.js").write_text("1", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            verify_base(base, self.owner.commit)
+        (base / "node_modules" / "pkg" / "extra.js").unlink()
+        (base / "store.js").write_text("changed", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            verify_base(base, self.owner.commit)
+
+    def test_work_root_must_be_outside_the_owner_checkout(self):
+        for bad in (self.owner.path / "work", self.owner.path, self.folder):
+            with self.assertRaises(PermissionError):
+                check_root(bad, [self.owner.path])
+        self.assertEqual(check_root(self.root, [self.owner.path]), self.root.resolve())
+
+    def test_writes_and_reads_are_limited_to_the_allowlists(self):
+        work = self.copy()
+        result = work.write({"path": "tests/new.test.js", "content": "a\nb\n"})
+        self.assertEqual(result, {"path": "tests/new.test.js", "bytes": 4, "lines": 2})
+        self.assertEqual(work.changed_files(), ["tests/new.test.js"])
+        self.assertIn("+a", work.diff())
+        self.assertIn("store.js:1: export const a = 1;",
+                      work.read({"path": "store.js", "start_line": 1, "line_count": 5}))
+        bad_paths = ["store.js", "../owner/store.js", "tests/../store.js", "/tests/new.test.js",
+                     "tests\\new.test.js", "node_modules/pkg/index.js", "tests/other.test.js", "", 3]
+        for path in bad_paths:
+            with self.assertRaises(PermissionError, msg=path):
+                work.write({"path": path, "content": "x"})
+        for path in ("tests/keep.txt", "../owner/store.js", "package-lock.json"):
+            with self.assertRaises(PermissionError, msg=path):
+                work.read({"path": path, "start_line": 1, "line_count": 1})
+        with self.assertRaises(ValueError):
+            work.write({"path": "tests/new.test.js", "content": "x" * (MAX_WRITE + 1)})
+        with self.assertRaises(ValueError):
+            work.read({"path": "store.js", "start_line": 1, "line_count": 81})
+        self.assertEqual(work.changed_files(), ["tests/new.test.js"])
+        work.delete()
+
+    @skipUnless(os.name == "nt", "Junction escape test needs Windows")
+    def test_a_planted_link_cannot_redirect_a_write(self):
+        import _winapi
+        work = self.copy()
+        outside = self.folder / "outside"
+        outside.mkdir()
+        shutil.rmtree(work.root / "tests")
+        _winapi.CreateJunction(str(outside), str(work.root / "tests"))
+        with self.assertRaises(PermissionError):
+            work.write({"path": "tests/new.test.js", "content": "x"})
+        self.assertEqual(list(outside.iterdir()), [])
+        os.rmdir(work.root / "tests")
+        work.delete()
+
+
+class CommandTests(TestCase):
+    @skipUnless(shutil.which("node"), "Node is required")
+    def test_network_guard_blocks_connections(self):
+        script = (
+            "require(" + repr(str(GUARD)) + ");"
+            "const out = [];"
+            "for (const f of [() => require('http').get('http://example.com'),"
+            " () => require('https').request('https://example.com'),"
+            " () => require('net').connect(80, 'example.com'),"
+            " () => new (require('net').Socket)().connect(80, 'example.com')]) {"
+            " try { f(); out.push('open'); } catch (e) { out.push('blocked'); } }"
+            "global.fetch('http://example.com').then(() => out.push('open'), () => out.push('blocked'))"
+            ".then(() => console.log(out.join(',')));"
+        )
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.strip(), "blocked,blocked,blocked,blocked,blocked")
+
+    def test_harness_config_extends_the_repository_config_with_the_guard(self):
+        with TemporaryDirectory() as folder:
+            config = jest_config(Path(folder) / "copy", Path(folder)).read_text(encoding="utf-8")
+        self.assertIn("jest.config.js", config)
+        self.assertIn("network_guard.js", config)
+        self.assertIn("watchman: false", config)
+
+
+class CodingTaskTests(TestCase):
+    def test_books_task_writes_one_new_file_and_hides_the_grader(self):
+        task = coding_tasks.TASKS["books-store-test"]
+        self.assertEqual(task.writable, ("remotes/books/tests/useBookStore.test.js",))
+        self.assertTrue(set(task.writable).isdisjoint(task.readable))
+        self.assertFalse(any("grader" in path for path in task.readable + task.writable))
+
+
+@skipUnless(os.environ.get("LAH_WEBSITE"), "Set LAH_WEBSITE to the website checkout to run Jest")
+class JestIntegrationTests(TestCase):
+    """Runs the real website Jest setup in a working copy. Prepares the base copy on first use."""
+
+    def test_real_requests_fail_and_mocked_fetch_works(self):
+        from agent_harness.commands import run_jest
+        website = Path(os.environ["LAH_WEBSITE"])
+        task = coding_tasks.TASKS["books-store-test"]
+        before = owner_snapshot(website)
+        base = prepare_base(website, task.commit, Path(os.environ.get("LAH_WORK_ROOT", Path.home()
+                            / ".local-agent-harness" / "work")),
+                            install=[shutil.which("npm") or "npm", "ci", "--no-audit", "--no-fund"])
+        work = WorkingCopy.create(base, base.parent.parent, readable=task.readable,
+                                  writable=task.writable)
+        try:
+            work.write({"path": task.writable[0], "content": (
+                "import http from 'http';\n"
+                "test('real request is blocked', () => {\n"
+                "  expect(() => http.get('http://example.com')).toThrow('blocked by the agent harness');\n"
+                "});\n"
+                "test('mocked fetch works', async () => {\n"
+                "  global.fetch = jest.fn(() => Promise.resolve({ ok: true }));\n"
+                "  await expect(fetch('/books')).resolves.toEqual({ ok: true });\n"
+                "});\n"
+            )})
+            result = run_jest(work.root, work.meta, task.test_paths)
+            self.assertFalse(result.timed_out, result.output)
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertEqual(result.counts["numPassedTests"], 2, result.output)
+        finally:
+            work.delete()
+        self.assertEqual(owner_snapshot(website), before)

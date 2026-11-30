@@ -79,3 +79,12 @@ python benchmarks/website_read_only.py --frontend <website checkout> --api <api 
 
 Tasks are `books`, `article`, `writings-list`, `article-viewed`, and `no-backend`. See [benchmark options](docs/benchmark-options.md) for every option, including archived ones. Options given after the preset override it, for example `--seconds 120`. The [held-out checkpoint](docs/experiments/website-trace-checkpoint.md) records what this configuration passes and where it fails.
 
+## Coding tasks (spec 004, in progress)
+
+Coding tasks run in harness-owned working copies under `~/.local-agent-harness/work` (override with `LAH_WORK_ROOT`), never in your checkouts. A base copy is cloned once per pinned commit and gets `npm ci`. Each run copies its tracked files and links `node_modules` to the base. The agent may write only the task's allowlisted files and run only the task's fixed Jest command, which loads a network guard. Run the Jest integration test with:
+
+```powershell
+$env:PYTHONPATH = 'src'; $env:LAH_WEBSITE = '<website checkout>'
+python -m unittest discover -s tests
+```
+
