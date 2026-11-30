@@ -64,15 +64,20 @@ The control now passes. The model claimed the Resume loader's call at `index.js:
 
 The same configuration plus `--free-rejected-repeats`, one run per task.
 
-| Task | Result |
-|---|---|
-| [Books](website-rejected-repeats-books.jsonl) | 8/8, 25.7 s |
-| [Article](website-rejected-repeats-article.jsonl) | 8/8, 104.9 s |
-| [Writings list](website-rejected-repeats-writings-list.jsonl) | 8/8, 55.8 s |
-| [No backend](website-rejected-repeats-no-backend.jsonl) | 5/5, 35.6 s |
-| [Article viewed](website-rejected-repeats-article-viewed.jsonl) | UI and route claimed, turn limit, 58.9 s |
+| Task | Run 1 | Run 2 |
+|---|---|---|
+| Books | [8/8](website-rejected-repeats-books.jsonl), 25.7 s | [8/8](website-rejected-repeats-books-r2.jsonl) |
+| Article | [8/8](website-rejected-repeats-article.jsonl), 104.9 s | [8/8](website-rejected-repeats-article-r2.jsonl) |
+| Writings list | [8/8](website-rejected-repeats-writings-list.jsonl), 55.8 s | [8/8](website-rejected-repeats-writings-list-r2.jsonl) |
+| No backend | [5/5](website-rejected-repeats-no-backend.jsonl), 35.6 s | [5/5](website-rejected-repeats-no-backend-r2.jsonl) |
+| Article viewed | [UI and route](website-rejected-repeats-article-viewed.jsonl), turn limit, 58.9 s | [UI and route](website-rejected-repeats-article-viewed-r2.jsonl), turn limit |
 
-Rejected repeats moved Article viewed forward. Instead of claiming `ArticleViewPublisher.cs:25` five times, it got one free "already rejected" reply, read lines 21–27, and claimed the route at line 23, the first accepted Article viewed route. It still never opened `postArticleView` in the store. It kept guessing the fetch at `Article.js:19` and ended at the turn limit with two of three links. These runs were not repeated.
+Each second run made the same tool calls, reads, and claims, in the same order, with the same outcome as its first run.
+
+Rejected repeats moved Article viewed forward. Instead of claiming `ArticleViewPublisher.cs:25` five times, it got one free "already rejected" reply, read lines 21–27, and claimed the route at line 23, the first accepted Article viewed route. It still never opened `postArticleView` in the store. It kept guessing the fetch at `Article.js:19` and ended at the turn limit with two of three links. 
+## Final spec 003 configuration
+
+The configuration with `--free-rejected-repeats` is the spec 003 result. It passes Books, Article, Writings list, and the no-backend control twice with identical decisions, and reaches two of three links on Article viewed. Its full command is in the "Adding free rejected repeats" runs above: the checkpoint configuration plus `--allow-missing-links --free-rejected-repeats`.
 
 ## Status against spec 003
 
@@ -84,6 +89,5 @@ Rejected repeats moved Article viewed forward. Instead of claiming `ArticleViewP
 
 ## Next steps
 
-- Repeat the free-rejected-repeats configuration on all five tasks before adopting it as the spec 003 configuration.
 - Article viewed: the model claims the UI call, `postArticleView`, but never follows it into the store. Member-name search applies to dotted queries, and its searches here were not dotted. The chain check could name the method in a fetch rejection, as it does when a UI claim exists, but only once a fetch is claimed in the store.
 - Treat Article viewed as the open generalization case before milestone 4.
