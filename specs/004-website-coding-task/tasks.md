@@ -1,0 +1,71 @@
+# Tasks — Website coding task
+
+**Input** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Tests** The spec requires offline tests for every refusal (SC-002), so they are included.
+
+## Format
+
+`[ID] [P?] [Story] Description`. `[P]` means the task can run in parallel with others in its phase.
+
+## Phase 1 — Setup
+
+- [ ] T001 Add `benchmarks/coding_tasks.py` with the `books-store-test` task: commit, task text, readable files, writable files, and test command, from research.md.
+- [ ] T002 Add a harness-owned working-copy root setting with a default outside the owner's checkouts, and refuse any root inside them.
+
+## Phase 2 — Foundational
+
+These block every user story.
+
+- [ ] T003 Add `src/agent_harness/workspace.py` with base-copy preparation (clone, checkout, `npm ci`), recorded lockfile hash and dependency count, and a check before each run.
+- [ ] T004 Add fresh working copies per run: copy tracked files, link `node_modules` to the base copy, and delete or keep after grading.
+- [ ] T005 Add the owner-checkout check: record `git status --porcelain` and HEAD before and after each run and fail the run on any difference.
+- [ ] T006 [P] Add offline tests with temporary Git repositories for T003–T005.
+
+**Checkpoint** Working copies exist and the owner's checkout is provably untouched.
+
+## Phase 3 — User Story 2: writes stay inside the boundary (P1)
+
+**Goal** Every write and command is limited by harness code.
+
+**Independent test** `python -m unittest discover -s tests` passes the refusal tests.
+
+- [ ] T007 [US2] Add `read_file` and `write_file` from contracts/coding-tools.md, with path checks after resolving links and `..`, and the 16 KiB cap.
+- [ ] T008 [US2] Add `src/agent_harness/commands.py` with the fixed test command, a timeout, an output cap, and Jest's JSON result counts.
+- [ ] T009 [US2] Add the harness Jest configuration and network-guard setup file that make `http`, `https`, `net`, and the global `fetch` throw.
+- [ ] T010 [P] [US2] Add refusal tests: paths outside the allowlist, `..` and link escapes, oversized content, and any command other than the fixed one.
+- [ ] T011 [P] [US2] Add a test that a Jest test making a real request fails under the guard.
+
+## Phase 4 — User Story 1: make a scoped change that passes tests (P1)
+
+**Goal** The agent writes the Books store test and the grader scores it.
+
+**Independent test** The quickstart's phase 3 and phase 4 checks.
+
+- [ ] T012 [US1] Add `benchmarks/coding_grader/` with the six mutants of `useBookStore.js` and the pass rule. Keep it out of every agent-readable path.
+- [ ] T013 [US1] Add an operator-written reference test and an empty test, and an offline grader check that the reference catches all six mutants and the empty test catches none.
+- [ ] T014 [US1] Add the write and run tools to the agent loop in `src/agent_harness/runtime.py`, opt-in, with default runs unchanged.
+- [ ] T015 [US1] Add `benchmarks/coding_task.py` with `prepare` and `run` from contracts/coding-task-cli.md, printing the diff for review.
+- [ ] T016 [US1] Run the first live task with `--preset spec003 --keep` and record it in `docs/experiments/coding-books-store-test.md`.
+- [ ] T017 [US1] Repeat the run and record whether the outcome matches (SC-003).
+
+## Phase 5 — User Story 3: compare runs and agents fairly (P2)
+
+- [ ] T018 [P] [US3] Record task id, commit, allowlists, budgets, model settings, and grader version in each trace.
+- [ ] T019 [US3] Package the task text, readable files, and grader so an external agent can take the same task for milestone 5.
+
+## Phase 6 — Polish
+
+- [ ] T020 Document the coding task in README.md.
+- [ ] T021 Link each experiment note from spec.md and update the spec status and ROADMAP.md when SC-001 to SC-004 are met.
+
+## Dependencies
+
+- Phase 1 → Phase 2 → Phases 3 and 4.
+- T012 and T013 can start once Phase 2 is done.
+- T014 needs T007 and T008. T016 needs every earlier task.
+- Phase 5 can start after T015.
+
+## Implementation strategy
+
+Build and test the boundary before any live run. The agent gets write access only after Phases 2 and 3 pass offline. Then one live task, one repeat, and packaging for milestone 5.

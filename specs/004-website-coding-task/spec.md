@@ -2,7 +2,7 @@
 
 **Feature Branch** `004-website-coding-task`  
 **Created** 2026-11-29  
-**Status** Draft. Needs owner review before planning, because it gives the agent write access for the first time.  
+**Status** Draft, clarified. First task chosen by the owner on 2026-11-29. Planning next.  
 **Roadmap** Milestone 4, a pilot coding task on the website. Milestone 5 compares the same task with external coding agents.
 
 **Input** Let the local agent make one small, checkable change to the website or API, in an isolated copy, verified by tests, and reviewed by the owner before anything is merged.
@@ -90,11 +90,7 @@ The operator runs the same task with different configurations, and later with ex
 
 The spec 003 pilot found that the Books store calls `GET /books` without `title` or `author`, while the `SearchBooks` handler returns 400 unless one is present. Fixing that needs a product decision about which side should change. The website has Jest tests but none for Books, and the API has xUnit tests but none for the Books handler.
 
-[NEEDS CLARIFICATION: Which first task?]
-
-- **Option A, recommended.** Add a Jest test for the Books store's `loadBooks` that checks the request it sends. No product decision is needed, and the result is easy to verify.
-- **Option B.** Change the frontend so the Books store sends a search filter. Needs a decision on what it should search for.
-- **Option C.** Change the API so `SearchBooks` returns a default list when no filter is given. Needs a decision on what that list is, and calls Hardcover in production.
+**Decision 2026-11-29: option A.** The first task is to add a Jest test for the Books store's `loadBooks` that checks the request it sends. No product decision is needed, and the result is easy to verify. Options B and C, changing the frontend or the API so the two sides agree, stay as candidate later tasks.
 
 ## Scope
 

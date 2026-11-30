@@ -12,7 +12,7 @@
 
 ## Requirement Completeness
 
-- [ ] No clarification markers remain. One remains: the first task, which needs an owner decision.
+- [x] No clarification markers remain. The owner chose the first task on 2026-11-29.
 - [x] Requirements are testable
 - [x] Success criteria are measurable
 - [x] Acceptance scenarios are defined
@@ -28,4 +28,4 @@
 
 ## Notes
 
-- Resolve the first-task question, then run `speckit-plan`.
+- Ready for `speckit-plan`.
