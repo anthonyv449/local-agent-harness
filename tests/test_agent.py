@@ -1259,3 +1259,22 @@ class RejectedRepeatStateTests(TestCase):
         run(model, "trace", None, events.append, sources=sources, free_rejected_repeats=True)
         claims = [e["claim"] for e in events if e.get("tool") == "claim_link"]
         self.assertEqual(claims, ["unread_line", "accepted"])
+
+
+class PresetTests(TestCase):
+    def test_spec003_preset_matches_the_recorded_flags(self):
+        import website_read_only as bench
+        paths = ["--frontend", "web", "--api", "api"]
+        flags = ("--generation-cap 1024 --warm-up --require-repository-reads --structured-read-recovery "
+                 "--intent-search --candidate-reads --constrain-candidates --match-first --shared-allowlist "
+                 "--claim-links --tool-budget 20 --answer-retries 4 --split-member-queries --model qwen3:8b "
+                 "--think off --free-unread-claims --enumerate-routes --retry-empty --route-hint --chain-check "
+                 "--seconds 300 --allow-missing-links --free-rejected-repeats").split()
+        _, explicit = bench.parse_args(paths + flags)
+        _, preset = bench.parse_args(paths + ["--preset", "spec003"])
+        explicit_values, preset_values = vars(explicit), vars(preset)
+        preset_values.pop("preset")
+        explicit_values.pop("preset")
+        self.assertEqual(preset_values, explicit_values)
+        _, override = bench.parse_args(paths + ["--preset", "spec003", "--task", "article", "--seconds", "120"])
+        self.assertEqual((override.task, override.seconds), ("article", 120))

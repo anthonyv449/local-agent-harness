@@ -81,7 +81,22 @@ def link_progress(reads: dict[str, set[int]], links=BOOKS_LINKS) -> str:
             + ". Search or read for the missing links before answering.")
 
 
-def main():
+# The spec 003 result, confirmed twice on all five tasks (docs/experiments/website-trace-checkpoint.md).
+# Checkout paths are not part of a preset. Flags given on the command line still apply.
+PRESETS = {
+    "spec003": {
+        "generation_cap": 1024, "warm_up": True, "require_repository_reads": True,
+        "structured_read_recovery": True, "intent_search": True, "candidate_reads": True,
+        "constrain_candidates": True, "match_first": True, "shared_allowlist": True,
+        "claim_links": True, "tool_budget": 20, "answer_retries": 4, "split_member_queries": True,
+        "model": "qwen3:8b", "think": "off", "free_unread_claims": True, "enumerate_routes": True,
+        "retry_empty": True, "route_hint": True, "chain_check": True, "seconds": 300,
+        "allow_missing_links": True, "free_rejected_repeats": True,
+    },
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frontend", type=Path, required=True)
     parser.add_argument("--api", type=Path, required=True)
@@ -129,7 +144,20 @@ def main():
     parser.add_argument("--link-checklist", action="store_true")
     parser.add_argument("--window-lead", type=int, choices=range(3, 11), default=3,
                         metavar="{3..10}")
-    args = parser.parse_args()
+    parser.add_argument("--preset", choices=tuple(PRESETS))
+    return parser
+
+
+def parse_args(argv: list[str] | None = None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    parser = build_parser()
+    known, _ = parser.parse_known_args(argv)
+    if known.preset:
+        parser.set_defaults(**PRESETS[known.preset])
+    return parser, parser.parse_args(argv)
+
+
+def main():
+    parser, args = parse_args()
     if not 1 <= args.seconds <= 900:
         parser.error("--seconds must be between 1 and 900.")
     if args.recovery_budget >= args.tool_budget:
@@ -250,6 +278,7 @@ def main():
             "retry_empty": args.retry_empty, "route_hint": args.route_hint, "chain_check": args.chain_check,
             "allow_missing_links": args.allow_missing_links,
             "free_rejected_repeats": args.free_rejected_repeats,
+            "preset": args.preset,
             "grader_assisted": bool(args.check_source_citations or args.link_checklist
                                     or args.handler_intent_recovery)})
     read_tool = READ_CANDIDATE if args.candidate_reads else READ

@@ -67,3 +67,15 @@ Add `--handler-intent-recovery` with constrained candidates and citation checks 
 Add `--link-checklist` with citation checks to report, after each read that adds lines, which required links still lack source evidence. Only link labels are shown. Add `--window-lead N` with intent search to show N lines (3 to 10, default 3) before each search hit. See [trace coverage](docs/experiments/website-trace-coverage.md) for measured effects. Both options are opt-in.
 
 Spec 003 adds more opt-in benchmark flags: `--shared-allowlist` (one file list for every task), `--trace-out FILE` (UTF-8 trace), `--seconds S` (run deadline, default 120), `--tool-budget N`, `--recovery-budget N` with `--recover-missing-links`, `--claim-links` (model-claimed links, with no grader-assisted feedback), and `--answer-retries N`. Held-out tasks `article-viewed` and `writings-list` and the `no-backend` control run only with `--shared-allowlist`. See the [spec 003 tasks](specs/003-website-trace/tasks.md) and the experiment notes it links.
+
+## Spec 003 result
+
+Run the spec 003 configuration with one option. It needs `qwen3:8b` in the local Ollama inventory.
+
+```powershell
+$env:PYTHONPATH = 'src'
+python benchmarks/website_read_only.py --frontend <website checkout> --api <api checkout> --preset spec003 --task books --trace-out books.jsonl
+```
+
+Tasks are `books`, `article`, `writings-list`, `article-viewed`, and `no-backend`. Options given after the preset override it, for example `--seconds 120`. The [held-out checkpoint](docs/experiments/website-trace-checkpoint.md) records what this configuration passes and where it fails.
+

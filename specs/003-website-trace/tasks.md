@@ -94,17 +94,19 @@ These block every user story.
 - [x] T045 [US1] Let a claim state that a link does not exist, accepted only with checkable evidence, so the no-backend control can pass. The control passes twice.
 - [x] T046 [US1] Refuse an identical repeat of a rejected claim without spending a call. Article viewed now claims its route. Repeated on all five tasks with identical decisions.
 
+- [x] T047 [US3] Add `--preset spec003` for the final configuration, with a test that it matches the recorded flags.
+
 ## Phase 5 — User Story 3: compare strategies under identical conditions (P2)
 
 **Goal** Every comparison is reproducible and complete.
 
-- [ ] T024 [P] [US3] Record the allowlist name, budget split, and all strategy flags in the pilot event in benchmarks/website_read_only.py.
-- [ ] T025 [US3] Document the new flags in README.md.
+- [x] T024 [P] [US3] Record the allowlist name, budget split, and all strategy flags in the pilot event in benchmarks/website_read_only.py.
+- [x] T025 [US3] Document the new flags in README.md.
 
 ## Phase 6 — Polish
 
-- [ ] T026 Link each new experiment note from the spec's evidence history in specs/003-website-trace/spec.md.
-- [ ] T027 Update the spec status and ROADMAP.md when SC-001 through SC-005 are met.
+- [x] T026 Link each new experiment note from the spec's evidence history in specs/003-website-trace/spec.md.
+- [x] T027 Update the spec status and ROADMAP.md when SC-001 through SC-005 are met.
 
 ## Dependencies
 

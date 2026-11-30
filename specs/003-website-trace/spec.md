@@ -2,7 +2,7 @@
 
 **Feature Branch** `003-website-trace`  
 **Created** 2026-11-28  
-**Status** SC-001 to SC-005 met as written on 2026-11-29, with caveats in the [held-out checkpoint](../../docs/experiments/website-trace-checkpoint.md). The main held-out task, Article viewed, still fails. Pilot work began before this spec existed, and the experiments below are its evidence history.  
+**Status** Implemented and verified on 2026-11-29. SC-001 to SC-005 are met as written. Reproduce with `--preset spec003`. The main held-out task, Article viewed, still fails and is recorded as an open generalization gap. See the [held-out checkpoint](../../docs/experiments/website-trace-checkpoint.md). Pilot work began before this spec existed, and the experiments below are its evidence history.  
 **Roadmap** Milestone 3, comparing context retrieval strategies on real committed source. Meeting this spec is the entry gate for milestone 4, the website coding task.
 
 **Input** Measure whether the local agent can trace a website feature from the React screen, through the frontend store and its HTTP request, to the Azure Functions handler that serves it, with every link cited from source it actually read.
