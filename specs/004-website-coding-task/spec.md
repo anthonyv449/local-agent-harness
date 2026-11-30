@@ -102,3 +102,7 @@ The personal website and API at pinned commits, one task at a time. Out of scope
 - Node 24, npm 11, and .NET 8 are installed. Dependencies are installed in the working copy before the agent starts.
 - The owner reviews every diff before it reaches a real repository.
 - Constitution III and V apply: isolated working copies, explicit approval for publishing, and the harness kept separate from the website.
+
+## Evidence history
+
+- [First coding task](../../docs/experiments/coding-books-store-test.md): three runs, boundary held, no passing test yet.

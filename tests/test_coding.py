@@ -281,3 +281,28 @@ class GraderIntegrationTests(TestCase):
         empty = books_store.grade(base, root, task, "test('placeholder', () => {});\n")
         self.assertFalse(empty["passed"])
         self.assertEqual(empty["mutants_caught"], [])
+
+
+class FailedTestReminderTests(TestCase):
+    def test_one_reminder_after_a_failing_run(self):
+        from agent_harness.commands import CommandResult
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        with TemporaryDirectory() as folder:
+            owner = Owner(Path(folder))
+            base = prepare_base(owner.path, owner.commit, Path(folder) / "work", install=[FAKE_INSTALL])
+            copy = WorkingCopy.create(base, Path(folder) / "work", readable=(), writable=("tests/new.test.js",))
+            results = iter([CommandResult(1, 0.1, False, "FAIL", {"numTotalTests": 0}, {}),
+                            CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 2, "numPassedTests": 2}, {})])
+            model = ScriptedModel(
+                Turn(calls=[call("write_file", path="tests/new.test.js", content="x")]),
+                Turn(calls=[call("run_tests")]), Turn("gave up"),
+                Turn(calls=[call("write_file", path="tests/new.test.js", content="y")]),
+                Turn(calls=[call("run_tests")]), Turn("fixed"),
+            )
+            events = []
+            self.assertEqual(run(model, "t", None, events.append, workspace=copy,
+                                 run_tests=lambda: next(results), tool_limit=6), "fixed")
+            self.assertEqual(sum(e["event"] == "failed_test_reminder" for e in events), 1)
+            copy.delete()

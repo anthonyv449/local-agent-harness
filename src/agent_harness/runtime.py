@@ -204,6 +204,8 @@ def run(
     coding_writes = 0
     tested_since_write = False
     coding_reminder_used = False
+    last_tests_passed = None
+    failed_test_reminder_used = False
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
     read_lines: dict[str, set[int]] = {}
@@ -316,6 +318,16 @@ def run(
                         "Run run_tests after your last write, then answer."
                     )})
                     continue
+                if workspace is not None and last_tests_passed is False and not failed_test_reminder_used:
+                    # One reminder after a failing run, based only on the run's own test result.
+                    failed_test_reminder_used = True
+                    event("failed_test_reminder", step=step)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "The last test run failed. Read the files involved, fix the file, and run "
+                        "run_tests again before answering."
+                    )})
+                    continue
                 if pending:
                     raise RunError("required_fixtures_unread")
                 if not turn.content.strip():
@@ -398,6 +410,8 @@ def run(
                                 raise ValueError("invalid_arguments")
                             outcome = run_tests()
                             tested_since_write = True
+                            last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
+                                                 and outcome.counts.get("numTotalTests", 0) > 0)
                             source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
                                             **outcome.counts}
                             result = (f"Exit code {outcome.exit_code}. Tests passed "

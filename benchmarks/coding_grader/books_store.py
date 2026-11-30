@@ -5,7 +5,7 @@ from pathlib import Path
 from agent_harness.commands import run_jest
 from agent_harness.workspace import WorkingCopy
 
-VERSION = "books-store-test/1"
+VERSION = "books-store-test/2"  # 2: mutants count only when the test passes on the real store.
 STORE = "remotes/books/store/useBookStore.js"
 # (id, line, original line without indentation, replacement without indentation)
 MUTANTS = (
@@ -66,7 +66,8 @@ def grade(base: Path, root: Path, task, test_content: str | None) -> dict:
         result["existing_tests_unchanged"] = others == expected
         store = copy.root / STORE
         original = store.read_bytes()
-        for mutant_id, line, before, after in MUTANTS:
+        # A test that fails on the real store would fail on every mutant too, so it catches nothing.
+        for mutant_id, line, before, after in (MUTANTS if result["passes_on_real_store"] else ()):
             store.write_bytes(_mutate(original.decode("utf-8"), line, before, after).encode("utf-8"))
             if not _passed(run_jest(copy.root, copy.meta, task.test_paths)):
                 result["mutants_caught"].append(mutant_id)

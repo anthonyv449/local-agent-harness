@@ -42,11 +42,12 @@ These block every user story.
 
 **Independent test** The quickstart's phase 3 and phase 4 checks.
 
-- [ ] T012 [US1] Add `benchmarks/coding_grader/` with the six mutants of `useBookStore.js` and the pass rule. Keep it out of every agent-readable path.
-- [ ] T013 [US1] Add an operator-written reference test and an empty test, and an offline grader check that the reference catches all six mutants and the empty test catches none.
-- [ ] T014 [US1] Add the write and run tools to the agent loop in `src/agent_harness/runtime.py`, opt-in, with default runs unchanged.
-- [ ] T015 [US1] Add `benchmarks/coding_task.py` with `prepare` and `run` from contracts/coding-task-cli.md, printing the diff for review.
-- [ ] T016 [US1] Run the first live task with `--preset spec003 --keep` and record it in `docs/experiments/coding-books-store-test.md`.
+- [x] T012 [US1] Add `benchmarks/coding_grader/` with the six mutants of `useBookStore.js` and the pass rule. Keep it out of every agent-readable path.
+- [x] T013 [US1] Add an operator-written reference test and an empty test, and an offline grader check that the reference catches all six mutants and the empty test catches none.
+- [x] T014 [US1] Add the write and run tools to the agent loop in `src/agent_harness/runtime.py`, opt-in, with default runs unchanged.
+- [x] T015 [US1] Add `benchmarks/coding_task.py` with `prepare` and `run` from contracts/coding-task-cli.md, printing the diff for review.
+- [x] T016 [US1] Run the first live task with `--preset spec003 --keep` and record it in `docs/experiments/coding-books-store-test.md`. Three runs, none passing yet. The boundary held in all of them.
+- [ ] T022 [US1] Name the example test in the task text and keep the 8192-token context, then rerun.
 - [ ] T017 [US1] Repeat the run and record whether the outcome matches (SC-003).
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)
