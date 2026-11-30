@@ -1278,3 +1278,23 @@ class PresetTests(TestCase):
         self.assertEqual(preset_values, explicit_values)
         _, override = bench.parse_args(paths + ["--preset", "spec003", "--task", "article", "--seconds", "120"])
         self.assertEqual((override.task, override.seconds), ("article", 120))
+
+
+class BenchmarkOptionTests(TestCase):
+    def test_archived_options_are_hidden_but_still_work(self):
+        import website_read_only as bench
+        parser = bench.build_parser()
+        help_text = parser.format_help()
+        for dest in bench.ARCHIVED_OPTIONS:
+            self.assertNotIn("--" + dest.replace("_", "-") + " ", help_text + " ")
+        self.assertIn("--preset", help_text)
+        _, args = bench.parse_args(["--frontend", "w", "--api", "a", "--claim-progress", "--claim-links",
+                                    "--window-trail", "6", "--intent-search"])
+        self.assertTrue(args.claim_progress)
+        self.assertEqual(args.window_trail, 6)
+
+    def test_grading_moved_without_changing_behavior(self):
+        import website_grading
+        import website_read_only as bench
+        self.assertIs(bench.cites_line, website_grading.cites_line)
+        self.assertIs(bench.check_citations, website_grading.check_citations)

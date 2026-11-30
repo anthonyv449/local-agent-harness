@@ -77,5 +77,5 @@ $env:PYTHONPATH = 'src'
 python benchmarks/website_read_only.py --frontend <website checkout> --api <api checkout> --preset spec003 --task books --trace-out books.jsonl
 ```
 
-Tasks are `books`, `article`, `writings-list`, `article-viewed`, and `no-backend`. Options given after the preset override it, for example `--seconds 120`. The [held-out checkpoint](docs/experiments/website-trace-checkpoint.md) records what this configuration passes and where it fails.
+Tasks are `books`, `article`, `writings-list`, `article-viewed`, and `no-backend`. See [benchmark options](docs/benchmark-options.md) for every option, including archived ones. Options given after the preset override it, for example `--seconds 120`. The [held-out checkpoint](docs/experiments/website-trace-checkpoint.md) records what this configuration passes and where it fails.
 
