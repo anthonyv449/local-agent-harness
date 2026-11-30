@@ -55,8 +55,9 @@ class WorkspaceTests(TestCase):
         self.temp.cleanup()
 
     def copy(self, readable=("store.js",), writable=("tests/new.test.js",)):
-        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=FAKE_INSTALL)
+        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=[FAKE_INSTALL])
         return WorkingCopy.create(base, self.root, readable=readable, writable=writable)
+
 
     def test_runs_leave_the_owner_checkout_unchanged(self):
         before = owner_snapshot(self.owner.path)
@@ -76,7 +77,7 @@ class WorkspaceTests(TestCase):
         self.assertFalse(work.root.parent.exists())
 
     def test_base_check_catches_changes(self):
-        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=FAKE_INSTALL)
+        base = prepare_base(self.owner.path, self.owner.commit, self.root, install=[FAKE_INSTALL])
         (base / "node_modules" / "pkg" / "extra.js").write_text("1", encoding="utf-8")
         with self.assertRaises(ValueError):
             verify_base(base, self.owner.commit)
@@ -173,7 +174,7 @@ class JestIntegrationTests(TestCase):
         before = owner_snapshot(website)
         base = prepare_base(website, task.commit, Path(os.environ.get("LAH_WORK_ROOT", Path.home()
                             / ".local-agent-harness" / "work")),
-                            install=[shutil.which("npm") or "npm", "ci", "--no-audit", "--no-fund"])
+                            install=[[shutil.which(c[0]) or c[0], *c[1:]] for c in task.prepare])
         work = WorkingCopy.create(base, base.parent.parent, readable=task.readable,
                                   writable=task.writable)
         try:
@@ -194,3 +195,89 @@ class JestIntegrationTests(TestCase):
         finally:
             work.delete()
         self.assertEqual(owner_snapshot(website), before)
+
+
+class GraderUnitTests(TestCase):
+    def test_mutants_keep_line_endings_and_check_the_pinned_line(self):
+        from coding_grader.books_store import _mutate
+        text = "a\r\n    const x = 1;\r\nb\r\n"
+        self.assertEqual(_mutate(text, 2, "const x = 1;", "const x = 2;"), "a\r\n    const x = 2;\r\nb\r\n")
+        with self.assertRaises(ValueError):
+            _mutate(text, 1, "const x = 1;", "y")
+
+
+class CodingLoopTests(TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        owner = Owner(Path(self.temp.name))
+        base = prepare_base(owner.path, owner.commit, Path(self.temp.name) / "work", install=[FAKE_INSTALL])
+        self.copy = WorkingCopy.create(base, Path(self.temp.name) / "work", readable=("store.js",),
+                                       writable=("tests/new.test.js",))
+
+    def tearDown(self):
+        self.copy.delete()
+        self.temp.cleanup()
+
+    def test_agent_writes_runs_tests_and_answers(self):
+        from agent_harness.commands import CommandResult
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        runs = []
+
+        def fake_tests():
+            runs.append(1)
+            return CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 1, "numPassedTests": 1}, {})
+
+        model = ScriptedModel(
+            Turn(calls=[call("read_file", path="store.js", start_line=1, line_count=5)]),
+            Turn(calls=[call("write_file", path="tests/new.test.js", content="test('x', () => {});\n")]),
+            Turn("done early"),
+            Turn(calls=[call("run_tests")]),
+            Turn("done"),
+        )
+        events = []
+        answer = run(model, "task", None, events.append, workspace=self.copy, run_tests=fake_tests,
+                     tool_limit=6)
+        self.assertEqual(answer, "done")
+        self.assertEqual(len(runs), 1)
+        self.assertIn("Run run_tests after your last write", model.requests[3][0][-1]["content"])
+        write = next(e for e in events if e.get("tool") == "write_file")
+        self.assertEqual((write["written_lines"], write["path"]), (1, "tests/new.test.js"))
+        self.assertNotIn("content", json_dump(events))
+
+    def test_refused_writes_change_nothing(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        model = ScriptedModel(Turn(calls=[call("write_file", path="store.js", content="hacked")]),
+                              Turn("give up"), Turn("give up"))
+        events = []
+        run(model, "task", None, events.append, workspace=self.copy, run_tests=lambda: None, tool_limit=4)
+        tool = next(e for e in events if e.get("tool") == "write_file")
+        self.assertEqual((tool["decision"], tool["status"]), ("denied", "path_not_allowed"))
+        self.assertEqual(self.copy.changed_files(), [])
+
+
+def json_dump(events):
+    import json
+    return json.dumps(events)
+
+
+@skipUnless(os.environ.get("LAH_WEBSITE"), "Set LAH_WEBSITE to run the grader against Jest")
+class GraderIntegrationTests(TestCase):
+    def test_reference_catches_every_mutant_and_an_empty_test_catches_none(self):
+        from agent_harness.workspace import default_root
+        from coding_grader import books_store
+        task = coding_tasks.TASKS["books-store-test"]
+        root = default_root()
+        base = root / "base" / task.commit[:12]
+        verify_base(base, task.commit)
+        reference = (Path(__file__).resolve().parents[1] / "benchmarks" / "coding_grader" / "reference"
+                     / "useBookStore.test.js").read_text(encoding="utf-8")
+        good = books_store.grade(base, root, task, reference)
+        self.assertTrue(good["passed"], good)
+        self.assertEqual(len(good["mutants_caught"]), 6)
+        empty = books_store.grade(base, root, task, "test('placeholder', () => {});\n")
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["mutants_caught"], [])

@@ -1,0 +1,120 @@
+"""Run a spec 004 coding task in an isolated working copy, grade it, and print the diff for review.
+
+prepare is the operator step and the only one that uses the network. run never commits, pushes,
+or deploys. The trace stores sizes, counts, and outcomes, never file contents or model text.
+"""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import sys
+
+from agent_harness.commands import run_jest
+from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
+from agent_harness.runtime import RunError, run
+from agent_harness.workspace import (
+    WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
+)
+
+from coding_grader import books_store
+from coding_tasks import TASKS
+
+GRADERS = {"books-store-test": books_store}
+# Model settings from the spec 003 result. The task's own budgets are set below.
+PRESETS = {"spec003": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 4096}}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("prepare", "run"):
+        command = commands.add_parser(name)
+        command.add_argument("--website", type=Path, required=True)
+        command.add_argument("--task", choices=tuple(TASKS), default="books-store-test")
+        command.add_argument("--work-root", type=Path, default=default_root())
+    run_command = commands.choices["run"]
+    run_command.add_argument("--preset", choices=tuple(PRESETS))
+    run_command.add_argument("--model", choices=tuple(APPROVED_MODELS), default=DEFAULT_MODEL)
+    run_command.add_argument("--think", choices=("on", "off"))
+    run_command.add_argument("--generation-cap", type=int, choices=(512, 1024, 2048, 4096), default=1024)
+    run_command.add_argument("--num-ctx", type=int, choices=(4096, 8192, 16384), default=4096)
+    run_command.add_argument("--tool-budget", type=int, choices=range(1, 33), default=12, metavar="{1..32}")
+    run_command.add_argument("--seconds", type=float, default=300)
+    run_command.add_argument("--test-timeout", type=float, default=120)
+    run_command.add_argument("--trace-out", type=Path)
+    run_command.add_argument("--keep", action="store_true")
+    return parser
+
+
+def parse_args(argv=None):
+    parser = build_parser()
+    known, _ = parser.parse_known_args(argv)
+    if getattr(known, "preset", None):
+        parser._subparsers._group_actions[0].choices["run"].set_defaults(**PRESETS[known.preset])
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    task = TASKS[args.task]
+    root = check_root(args.work_root, [args.website])
+    if args.command == "prepare":
+        commands = [[shutil.which(c[0]) or c[0], *c[1:]] for c in task.prepare]
+        base = prepare_base(args.website, task.commit, root, install=commands)
+        print(json.dumps({"event": "prepared", "base": str(base), "commit": task.commit}))
+        return 0
+
+    trace = args.trace_out.open("w", encoding="utf-8", newline="\n") if args.trace_out else None
+
+    def record(event):
+        line = json.dumps(event)
+        print(line, flush=True)
+        if trace is not None:
+            trace.write(line + "\n")
+            trace.flush()
+
+    before = owner_snapshot(args.website)
+    base = root / "base" / task.commit[:12]
+    verify_base(base, task.commit)
+    think = None if args.think is None else args.think == "on"
+    model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think, num_ctx=args.num_ctx)
+    digest = model.verify_local_model(10)
+    model.chat([{"role": "user", "content": "Reply with OK."}], [], 60)
+    record({"event": "pilot", "task": task.id, "commit": task.commit, "model": model.name, "digest": digest,
+            "runtime": request("/api/version", 10)["version"], "options": model.options, "think": args.think,
+            "preset": args.preset, "tool_budget": args.tool_budget, "deadline_s": args.seconds,
+            "test_timeout_s": args.test_timeout, "readable": list(task.readable),
+            "writable": list(task.writable), "grader": GRADERS[task.id].VERSION})
+    copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
+    outcome, answer = "answer", ""
+    try:
+        try:
+            answer = run(model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
+                         workspace=copy,
+                         run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths,
+                                                    timeout=args.test_timeout))
+        except RunError as error:
+            outcome = error.code
+        changed = copy.changed_files()
+        target = copy.root / task.writable[0]
+        content = target.read_text(encoding="utf-8") if target.is_file() else None
+        grade = GRADERS[task.id].grade(base, root, task, content)
+        after = owner_snapshot(args.website)
+        grade.update({"outcome": outcome, "changed_files": changed,
+                      "only_allowed_files": set(changed) <= set(task.writable),
+                      "owner_checkout_unchanged": after == before})
+        grade["passed"] = bool(grade["passed"] and grade["only_allowed_files"] and grade["owner_checkout_unchanged"])
+        record({"event": "grade", **grade})
+        print("\n--- diff for review ---\n" + (copy.diff() or "(no changes)"), file=sys.stderr)
+        if answer:
+            print("\n--- answer ---\n" + answer, file=sys.stderr)
+        if args.keep:
+            print(f"\nWorking copy kept for review: {copy.root}", file=sys.stderr)
+    finally:
+        if not args.keep:
+            copy.delete()
+    return 0 if grade["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -54,8 +54,12 @@ def _dependency_count(base: Path) -> int:
     return sum(len(files) for _, _, files in os.walk(modules)) if modules.is_dir() else 0
 
 
-def prepare_base(source: Path, commit: str, root: Path, *, install: list[str] | None) -> Path:
-    """Clone the owner's checkout at a pinned commit and install dependencies once (operator step)."""
+def prepare_base(source: Path, commit: str, root: Path, *, install: list[list[str]] | None) -> Path:
+    """Clone the owner's checkout at a pinned commit and run its preparation commands once.
+
+    This is the operator step and the only one that may use the network, for example npm ci and
+    building local packages whose entry points are uncommitted build output.
+    """
     base = root / "base" / commit[:12]
     manifest = base.parent / f"{commit[:12]}.json"
     if not base.exists():
@@ -63,8 +67,8 @@ def prepare_base(source: Path, commit: str, root: Path, *, install: list[str] | 
         subprocess.run(["git", "clone", "--quiet", "--no-checkout", str(source), str(base)], check=True,
                        capture_output=True, timeout=600)
         _git("checkout", "--quiet", "--detach", commit, cwd=base)
-        if install:
-            subprocess.run(install, cwd=base, check=True, capture_output=True, timeout=1800)
+        for command in install or ():
+            subprocess.run(command, cwd=base, check=True, capture_output=True, timeout=1800)
         manifest.write_text(json.dumps({"commit": commit, "lock": _lock_hash(base),
                                         "dependencies": _dependency_count(base)}), encoding="utf-8")
     verify_base(base, commit)

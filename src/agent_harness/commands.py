@@ -18,6 +18,7 @@ class CommandResult:
     timed_out: bool
     output: str
     counts: dict
+    suites: dict  # test file relative to the copy -> "passed" or "failed"
 
 
 def jest_config(copy_root: Path, meta: Path) -> Path:
@@ -59,13 +60,20 @@ def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeou
         process.kill()
         output, _ = process.communicate()
         timed_out = True
-    counts = {}
+    counts, suites = {}, {}
     if report.exists():
         data = json.loads(report.read_text(encoding="utf-8"))
         counts = {key: data.get(key, 0) for key in (
             "numTotalTestSuites", "numFailedTestSuites", "numTotalTests", "numPassedTests", "numFailedTests")}
+        for result in data.get("testResults", []):
+            name = Path(result.get("name", "")).resolve()
+            try:
+                key = name.relative_to(copy_root.resolve()).as_posix()
+            except ValueError:
+                continue
+            suites[key] = result.get("status", "failed")
     text = output.decode("utf-8", "replace")
     if len(text) > MAX_OUTPUT:
         text = text[:MAX_OUTPUT // 2] + "\n[output truncated]\n" + text[-MAX_OUTPUT // 2:]
     return CommandResult(None if timed_out else process.returncode, round(time.monotonic() - started, 2),
-                         timed_out, text, counts)
+                         timed_out, text, counts, suites)

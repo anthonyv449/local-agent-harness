@@ -4,6 +4,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
+from .coding_tools import CODING_TOOLS
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
@@ -92,6 +93,8 @@ def run(
     free_unread_claims: bool = False,
     retry_empty_reply: bool = False,
     free_rejected_repeats: bool = False,
+    workspace=None,
+    run_tests: Callable[[], object] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -189,6 +192,18 @@ def run(
             "Search results are leads. Required repositories: "
             + ", ".join(sorted(pending_source_repos)) + "."
         )
+    if (workspace is None) != (run_tests is None):
+        raise ValueError("Coding tasks need both a working copy and a test runner.")
+    if workspace is not None:
+        tools.extend(CODING_TOOLS)
+        messages[0]["content"] += (
+            " You can read these files with read_file: " + ", ".join(workspace.readable + workspace.writable)
+            + ". You can write only these with write_file: " + ", ".join(workspace.writable)
+            + ". run_tests runs the task's tests. Run it after your last write, before answering."
+        )
+    coding_writes = 0
+    tested_since_write = False
+    coding_reminder_used = False
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
     read_lines: dict[str, set[int]] = {}
@@ -289,6 +304,18 @@ def run(
                         + ", ".join(sorted(pending_source_repos)) + ".",
                     })
                     continue
+                if workspace is not None and not coding_reminder_used and (
+                    coding_writes == 0 or not tested_since_write
+                ):
+                    # One reminder, based only on the run's own actions.
+                    coding_reminder_used = True
+                    event("coding_reminder", step=step, writes=coding_writes)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "Write the file before answering." if coding_writes == 0 else
+                        "Run run_tests after your last write, then answer."
+                    )})
+                    continue
                 if pending:
                     raise RunError("required_fixtures_unread")
                 if not turn.content.strip():
@@ -354,6 +381,33 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
+                if name in ("read_file", "write_file", "run_tests") and workspace is not None:
+                    try:
+                        if name == "read_file":
+                            result = workspace.read(args)
+                            source_range = {"path": args["path"]}
+                        elif name == "write_file":
+                            written = workspace.write(args)
+                            coding_writes += 1
+                            tested_since_write = False
+                            source_range = {"path": written["path"], "written_bytes": written["bytes"],
+                                            "written_lines": written["lines"]}
+                            result = f"Wrote {written['path']}: {written['lines']} lines."
+                        else:
+                            if args != {}:
+                                raise ValueError("invalid_arguments")
+                            outcome = run_tests()
+                            tested_since_write = True
+                            source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
+                                            **outcome.counts}
+                            result = (f"Exit code {outcome.exit_code}. Tests passed "
+                                      f"{outcome.counts.get('numPassedTests', 0)} of "
+                                      f"{outcome.counts.get('numTotalTests', 0)}.\n{outcome.output}")
+                        status, decision = "ok", "allowed"
+                    except PermissionError as error:
+                        status = str(error) or "path_not_allowed"
+                    except ValueError as error:
+                        status = str(error) or "invalid_arguments"
                 if name == "claim_missing_link" and sources is not None and sources.allow_missing_links:
                     status = "invalid_arguments"
                     try:
@@ -502,6 +556,7 @@ def run(
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
                         "read_source", "read_candidate", "claim_link", "claim_missing_link",
+                        "read_file", "write_file", "run_tests",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),

@@ -12,6 +12,9 @@ class CodingTask:
     readable: tuple[str, ...]
     writable: tuple[str, ...]
     test_paths: tuple[str, ...]
+    # Operator preparation, run once per base copy. ui-kit's entry point is its uncommitted dist/.
+    prepare: tuple[tuple[str, ...], ...] = (("npm", "ci", "--no-audit", "--no-fund"),
+                                            ("npm", "run", "build", "--workspace", "ui-kit"))
 
 
 TASKS = {
