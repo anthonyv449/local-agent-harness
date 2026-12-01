@@ -4,8 +4,9 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
-from .coding_tools import CODING_TOOLS, EDIT_TOOL
+from .coding_tools import CHECK_TOOL, CODING_TOOLS, EDIT_TOOL
 from .commands import first_error, module_hint
+from . import mutation_check as mutation
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
@@ -116,6 +117,7 @@ def run(
     read_imports: bool = False,
     edit_limit: bool = False,
     test_guidance: bool = False,
+    mutation_check: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -219,6 +221,8 @@ def run(
         tools.extend(CODING_TOOLS)
         if allow_text_edits:
             tools.append(EDIT_TOOL)
+        if mutation_check:
+            tools.append(CHECK_TOOL)
         messages[0]["content"] += (
             " You can read these files with read_file: " + ", ".join(workspace.readable + workspace.writable)
             + ". You can write only these with write_file: " + ", ".join(workspace.writable)
@@ -228,6 +232,8 @@ def run(
             + (" Every write is followed by an automatic test run, and its result is in the reply."
                if check_on_write else "")
             + (TEST_GUIDANCE if test_guidance else "")
+            + (" After run_tests passes, run check_tests to see whether your tests notice changes to the code,"
+               " and strengthen them for what it reports." if mutation_check else "")
         )
     coding_writes = 0
     tested_since_write = False
@@ -236,6 +242,8 @@ def run(
     last_test_error = ""
     failed_test_reminder_used = False
     coding_reads: set[str] = set()
+    checked_since_write = False
+    mutation_reminder_used = False
 
     def failure_text(output: str) -> tuple[str, str]:
         """The first error line, and with --module-hints the allowed files named like a missing module."""
@@ -365,6 +373,17 @@ def run(
                         + ". Read the files involved, fix the file, and run run_tests again before answering."
                     )})
                     continue
+                if (mutation_check and last_tests_passed and tested_since_write and not checked_since_write
+                        and not mutation_reminder_used):
+                    # One reminder to check test strength once the tests pass.
+                    mutation_reminder_used = True
+                    event("mutation_reminder", step=step)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "Your tests pass. Run check_tests to see whether they notice changes to the code, "
+                        "then answer."
+                    )})
+                    continue
                 if pending:
                     raise RunError("required_fixtures_unread")
                 if not turn.content.strip():
@@ -430,7 +449,8 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
-                coding_names = ("read_file", "write_file", "run_tests") + (("replace_text",) if allow_text_edits else ())
+                coding_names = (("read_file", "write_file", "run_tests") + (("replace_text",) if allow_text_edits else ())
+                                + (("check_tests",) if mutation_check else ()))
                 if name in coding_names and workspace is not None:
                     try:
                         if name == "read_file":
@@ -442,6 +462,7 @@ def run(
                                        else workspace.replace(args, max_share=0.5 if edit_limit else None))
                             coding_writes += 1
                             tested_since_write = False
+                            checked_since_write = False
                             source_range = {"path": written["path"], "written_bytes": written["bytes"],
                                             "written_lines": written["lines"]}
                             result = f"{'Wrote' if name == 'write_file' else 'Edited'} {written['path']}: {written['lines']} lines."
@@ -466,6 +487,15 @@ def run(
                                            f"{check.counts.get('numPassedTests', 0)} of "
                                            f"{check.counts.get('numTotalTests', 0)} tests passed."
                                            + (f" First error: {last_test_error}" if last_test_error else ""))
+                        elif name == "check_tests":
+                            if args != {}:
+                                raise ValueError("invalid_arguments")
+                            summary = mutation.check(workspace, run_tests)
+                            checked_since_write = summary["status"] == "ok"
+                            result = summary["message"]
+                            source_range = {key: summary[key] for key in ("mutants", "caught", "survivors")
+                                            if key in summary}
+                            source_range["check_status"] = summary["status"]
                         else:
                             if args != {}:
                                 raise ValueError("invalid_arguments")
@@ -635,7 +665,7 @@ def run(
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
                         "read_source", "read_candidate", "claim_link", "claim_missing_link",
-                        "read_file", "write_file", "run_tests", "replace_text",
+                        "read_file", "write_file", "run_tests", "replace_text", "check_tests",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),

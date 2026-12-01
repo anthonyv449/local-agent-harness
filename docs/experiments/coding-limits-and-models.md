@@ -116,3 +116,35 @@ Before the first run Ollama was stopped on purpose. The run started it and loade
 | auto (guidance + 600 s / 300 s per reply, 16 tools, 16K) | 3 of 3 / 4, 4, 5 | 1 of 3 |
 
 No setting fully passes Books. Without guidance, the 30B passes the held-out task every time but writes weaker Books tests. With guidance, Books tests are stronger but Resume becomes unreliable. The guidance alone does not reliably produce isolated tests; a check the agent can run (mutation feedback, option 3) is the likely next step.
+
+## Mutation feedback the agent can run (`--mutation-check`, `check_tests`)
+
+`check_tests` makes small changes to the code the agent's test file covers, one at a time, reruns the task's tests, and reports the changes no test noticed, with line numbers. The rules are generic and know nothing about the task or the grader: remove a call statement, negate an `if` condition, or change one string, number or boolean. Only the functions the test calls are changed (for Books, `loadBooks`), at most 12 changes per check, and the file is restored byte for byte. It runs only when the tests already pass. Traces record counts only.
+
+Checked with `benchmarks/mutation_probe.py` before any agent run, on Books: the operator reference test survives 0 of 12 changes (40 s), and the weak test from `coder30b-normal-r2` survives 2: the request path, and `set({ error: true })` in the catch block removed, which is exactly the missing state reset.
+
+**Overlap with the grader.** The grader's mutants were written by hand and stay hidden, but some generic rules produce similar changes (removing a `set(...)` call, changing the request path string). A higher grade with `check_tests` is therefore partly expected and is not independent evidence; the held-out Resume task is the better signal.
+
+`checked` preset = `auto` with the guidance off and `--mutation-check` on. Three runs per task:
+
+| Run | Books | Resume (held out) |
+|---|---|---|
+| [r1](coding-books-store-test-coder30b-checked-r1.jsonl) / [R](coding-resume-store-test-coder30b-checked-r1.jsonl) | Fail. Tests stuck at 2 of 5; out of tool calls (556 s) | Fail. Stuck at 2 of 4 until the deadline |
+| [r2](coding-books-store-test-coder30b-checked-r2.jsonl) / [R](coding-resume-store-test-coder30b-checked-r2.jsonl) | Passes, **5 of 6 mutants**; `check_tests` reported 12 of 12 caught (544 s) | Fail. Stuck at 2 of 4 until the deadline |
+| [r3](coding-books-store-test-coder30b-checked-r3.jsonl) / [R](coding-resume-store-test-coder30b-checked-r3.jsonl) | Fail. Stuck at 2 of 5 until the deadline | Fail. Stuck at 2 of 4 until the deadline |
+
+### Findings
+
+- **The check never got a chance in five of six runs.** It runs only on passing tests, and the tests never passed. When it did run (Books r2), the test reached 5 of 6, the best Books result so far.
+- **Offering it changed the first draft.** With the tool and its one-line instruction present, the model wrote more ambitious tests from the start: on Resume it again asserted that the markdown stays empty after an error, which fails when an earlier test's markdown is left in the store. Without the tool, it wrote simpler tests that passed.
+- **The real blocker is leftover state, and nothing in the harness names it.** In Books r1 the model tried to reset the store by calling `loadBooks()` in `beforeEach`, which itself fails under the mocked `fetch` and sets `error: true`. On Resume it did not reset at all. Each time it saw a failing assertion such as `Expected: "" Received: "# Resume…"` and tried other fixes until it ran out of time or tool calls.
+- **Mutation feedback is the right tool for weak passing tests, not for failing ones.** A check that detects tests depending on each other (run each test alone and compare with the full run) would point at this failure directly: a test that passes alone but fails after others shares state with them.
+
+### All 30B settings so far
+
+| Setting | Books: real store / mutants | Resume: full passes |
+|---|---|---|
+| normal | 3 of 3 / 4, 3, 3 | **3 of 3** |
+| normal + guidance | 3 of 3 / **5, 5, 5** | 1 of 3 |
+| auto (guidance, 600 s) | 3 of 3 / 4, 4, 5 | 1 of 3 |
+| checked (mutation check, 600 s) | 1 of 3 / 5 | 0 of 3 |

@@ -35,5 +35,13 @@ RUN_TESTS = {
     "description": "Run the task's tests and get the result. Takes no arguments.",
     "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
 }
+CHECK_TESTS = {
+    "name": "check_tests",
+    "description": ("Check how strong your tests are. Makes small changes to the code your tests call, one at a "
+                    "time, and reports the changes your tests did not notice. Takes no arguments. Run it after "
+                    "run_tests passes."),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
 CODING_TOOLS = [{"type": "function", "function": tool} for tool in (READ_FILE, WRITE_FILE, RUN_TESTS)]
 EDIT_TOOL = {"type": "function", "function": REPLACE_TEXT}
+CHECK_TOOL = {"type": "function", "function": CHECK_TESTS}

@@ -7,7 +7,8 @@ Get-ChildItem "$env:TEMP\coding-*$Pattern*.out" | Sort-Object Name | ForEach-Obj
     "== $($_.BaseName) ($($_.LastWriteTime.ToString('HH:mm')))"
     Get-Content $_.FullName | ForEach-Object {
         $o = $_ | ConvertFrom-Json
-        if ($o.event -eq 'tool') { "  $($o.step) $($o.tool) $($o.status) $($o.path) pass=$($o.numPassedTests)/$($o.numTotalTests)" }
+        if ($o.event -eq 'tool' -and $o.tool -eq 'check_tests') { "  $($o.step) check_tests $($o.check_status) caught=$($o.caught)/$($o.mutants)" }
+        elseif ($o.event -eq 'tool') { "  $($o.step) $($o.tool) $($o.status) $($o.path) pass=$($o.numPassedTests)/$($o.numTotalTests)" }
         elseif ($o.event -eq 'finish') { "  FINISH $($o.outcome) $([math]::Round($o.elapsed_s)) s" }
         elseif ($o.event -eq 'grade') { "  GRADE real=$($o.passes_on_real_store) mutants=$($o.mutants_caught.Count)/6 [$($o.mutants_caught -join ',')] passed=$($o.passed)" }
     }

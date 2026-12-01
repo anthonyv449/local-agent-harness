@@ -357,7 +357,7 @@ class CodingPresetTests(TestCase):
 class FirstErrorTests(TestCase):
     def test_first_error_line_is_extracted_without_colour_codes(self):
         from agent_harness.commands import first_error
-        output = ("FAIL x\n  \x1b[1mâ— Test suite failed to run\x1b[22m\n\n"
+        output = ("FAIL x\n  \x1b[1mÃ¢â€”Â Test suite failed to run\x1b[22m\n\n"
                   "    Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'\n")
         self.assertEqual(first_error(output),
                          "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'")
@@ -513,3 +513,50 @@ class AutoPresetTests(TestCase):
         self.assertEqual(args.retries, 1)
         normal = coding_task.parse_args(["run", "--website", "w", "--preset", "normal"])
         self.assertFalse(normal.unattended)
+
+
+class MutationLoopTests(TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        owner = Owner(Path(self.temp.name))
+        base = prepare_base(owner.path, owner.commit, Path(self.temp.name) / "work", install=[FAKE_INSTALL])
+        self.copy = WorkingCopy.create(base, Path(self.temp.name) / "work", readable=("store.js",),
+                                       writable=("tests/new.test.js",))
+
+    def tearDown(self):
+        self.copy.delete()
+        self.temp.cleanup()
+
+    def test_check_tool_is_opt_in_and_reminded_once_after_tests_pass(self):
+        from agent_harness.commands import CommandResult
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        passing = CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 1, "numPassedTests": 1,
+                                                        "numFailedTests": 0}, {})
+        for enabled in (True, False):
+            model = ScriptedModel(
+                Turn(calls=[call("write_file", path="tests/new.test.js", content="import a from '../store';\n")]),
+                Turn(calls=[call("run_tests")]),
+                Turn("done"),
+                Turn(calls=[call("check_tests")]) if enabled else Turn("done"),
+                Turn("done"),
+            )
+            events = []
+            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: passing,
+                tool_limit=6, mutation_check=enabled)
+            names = [t["function"]["name"] for t in model.requests[0][1]]
+            self.assertEqual("check_tests" in names, enabled)
+            self.assertEqual(sum(e["event"] == "mutation_reminder" for e in events), 1 if enabled else 0)
+            if enabled:
+                check = next(e for e in events if e.get("tool") == "check_tests")
+                self.assertEqual(check["check_status"], "no_mutants")
+                self.assertIn("found nothing to change", model.requests[4][0][-1]["content"])
+            self.assertEqual(self.copy.changed_files(), ["tests/new.test.js"])
+
+    def test_checked_preset_swaps_guidance_for_the_mutation_check(self):
+        import coding_task
+        args = coding_task.parse_args(["run", "--website", "w", "--preset", "checked"])
+        self.assertTrue(args.mutation_check and args.unattended)
+        self.assertFalse(args.test_guidance)
+        self.assertEqual((args.model, args.seconds, args.call_seconds), ("qwen3-coder:30b", 600, 300))

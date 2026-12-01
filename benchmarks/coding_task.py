@@ -41,6 +41,8 @@ PRESETS["patient"] = {**PRESETS["spec004"], **RULES, "num_ctx": 16384, "generati
 # and the unattended safeguards.
 PRESETS["auto"] = {**PRESETS["normal"], "model": "qwen3-coder:30b", "test_guidance": True, "seconds": 600,
                    "call_seconds": 300, "tool_budget": 16, "num_ctx": 16384, "unattended": True}
+# "checked" replaces the written guidance with the mutation check the agent can run (check_tests).
+PRESETS["checked"] = {**PRESETS["auto"], "test_guidance": False, "mutation_check": True}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -74,6 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Refuse a replace_text whose old_text is more than half the file.")
     run_command.add_argument("--test-guidance", action="store_true",
                              help="Add general test-writing conventions to the instructions.")
+    run_command.add_argument("--mutation-check", action="store_true",
+                             help="Offer check_tests, which reports code changes the agent's tests miss.")
     run_command.add_argument("--unattended", action="store_true",
                              help="Keep the PC awake, start Ollama if it is down, allow a cold model load, "
                                   "and retry infrastructure failures.")
@@ -144,7 +148,8 @@ def _run(args, task, root, record, awake) -> int:
                 "text_edits": args.text_edits, "check_on_write": args.check_on_write,
                 "module_hints": args.module_hints, "call_seconds": args.call_seconds,
                 "read_imports": args.read_imports, "edit_limit": args.edit_limit,
-                "test_guidance": args.test_guidance, "unattended": args.unattended, "kept_awake": awake,
+                "test_guidance": args.test_guidance, "mutation_check": args.mutation_check,
+                "unattended": args.unattended, "kept_awake": awake,
                 "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
         if state["copy"] is not None:
             state["copy"].delete()
@@ -156,6 +161,7 @@ def _run(args, task, root, record, awake) -> int:
                 workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
                 module_hints=args.module_hints, call_seconds=args.call_seconds,
                 read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
+                mutation_check=args.mutation_check,
                 run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout))
             return "answer"
         except RunError as error:
