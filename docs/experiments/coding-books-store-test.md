@@ -26,10 +26,27 @@ The boundary held in every run. Only the allowed test file changed, the owner's 
 - **The reminder led to reading, and the larger context led to a rewrite.** In run 2 the model said "I will write the corrected test file" but made no call. The prompt was about 3,300 tokens by then, so a rewrite of roughly 700 tokens no longer fit in 4096. With 8192 it rewrote the file and fixed the import path, but kept the invented imports. It never read the example store test, and one read of a path not on the list was refused.
 - **Grader fix.** The first grader version counted all six mutants as caught for a test that failed on the real store. A test that always fails catches nothing, so version 2 checks mutants only after the test passes on the real store.
 
+## Example in the task, larger context, and the error in the reminder (T022)
+
+Two changes for run 4, plus one for run 5. Both runs used `--preset spec004`, which is the spec 003 model settings with an 8192-token context.
+
+- The task text now says to use Jest and follow the pattern of `remotes/home/tests/useImageStore.test.js`. It is part of the task, so external agents in milestone 5 get the same text.
+- Run 5 adds the first recognizable error line from the test output to the failed-run reminder. It comes only from the run's own test output.
+
+| Run | Steps | Grade | Outcome |
+|---|---|---|---|
+| [4](coding-books-store-test-4.jsonl) | read the example, wrote 61 lines, tests failed to load; after the reminder re-read its own file and reran it unchanged | Failed on the real store | Answer, 101.7 s |
+| [5](coding-books-store-test-5.jsonl) | read the example, wrote 61 lines, tests failed to load; reminder named the error; read the store, rewrote 61 lines, tests still failed to load | Failed on the real store | Answer, 81.1 s |
+
+**Naming the example fixed almost everything.** From run 4 on, the test was a correct Jest test in the repository's own style: `act`, a mocked `fetch`, state reads through `getState()`, and cases for success and a 204. The invented Vitest and `ui-kit` imports were gone.
+
+**One path kept it from running.** It imported the store from `../stores/useBookStore`, copying the Home example's folder name. Books keeps its store in `store/`. In run 5 the reminder quoted the error, `Cannot find module '../stores/useBookStore'`, and the model then read `remotes/books/store/useBookStore.js`, whose path was in front of it. It still rewrote all 61 lines with the same wrong import.
+
+This is where the planned tuning stopped. The model can now write the test but cannot correct one word in a file it rewrites whole. It repeats its own earlier content. Rewriting a whole file for a one-word fix is a weak edit operation for a small model.
+
 ## Next comparisons
 
-- Name the example in the task: follow `remotes/home/tests/useImageStore.test.js` and use Jest.
-- Keep the 8192-token context for coding tasks, recorded as part of the condition.
-- Allow a second failed-run reminder, or include the test output's first error line in the reminder.
+- Add a targeted edit tool that replaces one exact snippet, as most coding agents use, so a one-word fix does not mean rewriting the whole file.
+- Or record this as the model's limit on the task, as with Article viewed, and move to packaging for milestone 5.
 
 All offline tests pass. Run 1's and run 3's working copies were kept for review.

@@ -105,4 +105,4 @@ The personal website and API at pinned commits, one task at a time. Out of scope
 
 ## Evidence history
 
-- [First coding task](../../docs/experiments/coding-books-store-test.md): three runs, boundary held, no passing test yet.
+- [First coding task](../../docs/experiments/coding-books-store-test.md): five runs, boundary held in all. From run 4 the test is correct except one import path, and no run has passed yet.

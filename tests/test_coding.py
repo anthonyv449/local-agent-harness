@@ -293,7 +293,7 @@ class FailedTestReminderTests(TestCase):
             owner = Owner(Path(folder))
             base = prepare_base(owner.path, owner.commit, Path(folder) / "work", install=[FAKE_INSTALL])
             copy = WorkingCopy.create(base, Path(folder) / "work", readable=(), writable=("tests/new.test.js",))
-            results = iter([CommandResult(1, 0.1, False, "FAIL", {"numTotalTests": 0}, {}),
+            results = iter([CommandResult(1, 0.1, False, "Cannot find module 'x'", {"numTotalTests": 0}, {}),
                             CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 2, "numPassedTests": 2}, {})])
             model = ScriptedModel(
                 Turn(calls=[call("write_file", path="tests/new.test.js", content="x")]),
@@ -305,4 +305,30 @@ class FailedTestReminderTests(TestCase):
             self.assertEqual(run(model, "t", None, events.append, workspace=copy,
                                  run_tests=lambda: next(results), tool_limit=6), "fixed")
             self.assertEqual(sum(e["event"] == "failed_test_reminder" for e in events), 1)
+            self.assertIn("failed with: Cannot find module 'x'", model.requests[3][0][-1]["content"])
             copy.delete()
+
+
+class CodingPresetTests(TestCase):
+    def test_spec004_preset_uses_the_larger_context(self):
+        import coding_task
+        args = coding_task.parse_args(["run", "--website", "w", "--preset", "spec004"])
+        self.assertEqual((args.model, args.think, args.num_ctx, args.generation_cap), ("qwen3:8b", "off", 8192, 1024))
+        args = coding_task.parse_args(["run", "--website", "w", "--preset", "spec003"])
+        self.assertEqual(args.num_ctx, 4096)
+
+    def test_task_text_names_jest_and_the_example(self):
+        task = coding_tasks.TASKS["books-store-test"]
+        self.assertIn("Use Jest", task.text)
+        self.assertIn("remotes/home/tests/useImageStore.test.js", task.text)
+        self.assertIn("remotes/home/tests/useImageStore.test.js", task.readable)
+
+
+class FirstErrorTests(TestCase):
+    def test_first_error_line_is_extracted_without_colour_codes(self):
+        from agent_harness.commands import first_error
+        output = ("FAIL x\n  \x1b[1m● Test suite failed to run\x1b[22m\n\n"
+                  "    Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'\n")
+        self.assertEqual(first_error(output),
+                         "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'")
+        self.assertEqual(first_error("PASS everything"), "")

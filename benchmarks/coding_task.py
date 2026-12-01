@@ -21,7 +21,11 @@ from coding_tasks import TASKS
 
 GRADERS = {"books-store-test": books_store}
 # Model settings from the spec 003 result. The task's own budgets are set below.
-PRESETS = {"spec003": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 4096}}
+PRESETS = {
+    "spec003": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 4096},
+    # spec 004: the spec 003 model with an 8192-token context, so a whole test file can be rewritten.
+    "spec004": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 8192},
+}
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -22,7 +22,8 @@ TASKS = {
         "books-store-test", WEBSITE_COMMIT,
         "Add a Jest test file for the Books store at remotes/books/tests/useBookStore.test.js covering "
         "loadBooks: the request it sends, and what it stores for a 204 response, an error status, a "
-        "successful response, and a failed request. Mock fetch rather than calling the network. "
+        "successful response, and a failed request. Use Jest, and follow the pattern of the existing "
+        "store test remotes/home/tests/useImageStore.test.js. Mock fetch rather than calling the network. "
         "Run the tests before answering, and answer with a short summary of what the tests check.",
         readable=(
             "remotes/books/store/useBookStore.js", "remotes/books/index.js",

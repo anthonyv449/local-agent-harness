@@ -47,7 +47,8 @@ These block every user story.
 - [x] T014 [US1] Add the write and run tools to the agent loop in `src/agent_harness/runtime.py`, opt-in, with default runs unchanged.
 - [x] T015 [US1] Add `benchmarks/coding_task.py` with `prepare` and `run` from contracts/coding-task-cli.md, printing the diff for review.
 - [x] T016 [US1] Run the first live task with `--preset spec003 --keep` and record it in `docs/experiments/coding-books-store-test.md`. Three runs, none passing yet. The boundary held in all of them.
-- [ ] T022 [US1] Name the example test in the task text and keep the 8192-token context, then rerun.
+- [x] T022 [US1] Name the example test in the task text and keep the 8192-token context, then rerun. Runs 4 and 5: a correct Jest test except one import path the model could not fix by rewriting the file.
+- [ ] T023 [US1] Decide: add a targeted edit tool, or record the import-path failure as the model's limit and move on.
 - [ ] T017 [US1] Repeat the run and record whether the outcome matches (SC-003).
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)

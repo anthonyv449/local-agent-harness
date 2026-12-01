@@ -5,6 +5,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from .coding_tools import CODING_TOOLS
+from .commands import first_error
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
@@ -205,6 +206,7 @@ def run(
     tested_since_write = False
     coding_reminder_used = False
     last_tests_passed = None
+    last_test_error = ""
     failed_test_reminder_used = False
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
@@ -324,8 +326,9 @@ def run(
                     event("failed_test_reminder", step=step)
                     messages.append({"role": "assistant", "content": turn.content})
                     messages.append({"role": "user", "content": (
-                        "The last test run failed. Read the files involved, fix the file, and run "
-                        "run_tests again before answering."
+                        "The last test run failed"
+                        + (f" with: {last_test_error}" if last_test_error else "")
+                        + ". Read the files involved, fix the file, and run run_tests again before answering."
                     )})
                     continue
                 if pending:
@@ -412,6 +415,7 @@ def run(
                             tested_since_write = True
                             last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
                                                  and outcome.counts.get("numTotalTests", 0) > 0)
+                            last_test_error = first_error(outcome.output) if not last_tests_passed else ""
                             source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
                                             **outcome.counts}
                             result = (f"Exit code {outcome.exit_code}. Tests passed "

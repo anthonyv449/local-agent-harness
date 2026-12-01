@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,6 +20,20 @@ class CommandResult:
     output: str
     counts: dict
     suites: dict  # test file relative to the copy -> "passed" or "failed"
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_ERROR = re.compile(r"(Cannot find module .*|SyntaxError: .*|ReferenceError: .*|TypeError: .*|"
+                    r"Expected: .*|Received: .*|expect\(.*\)\..*)")
+
+
+def first_error(output: str) -> str:
+    """The first recognizable error line from Jest output, for the failed-run reminder."""
+    for line in _ANSI.sub("", output).splitlines():
+        match = _ERROR.search(line)
+        if match:
+            return match.group(1).strip()[:200]
+    return ""
 
 
 def jest_config(copy_root: Path, meta: Path) -> Path:
