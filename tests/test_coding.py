@@ -335,6 +335,18 @@ class CodingPresetTests(TestCase):
         args = coding_task.parse_args(["run", "--website", "w", "--preset", "spec003"])
         self.assertEqual(args.num_ctx, 4096)
 
+    def test_normal_and_patient_presets_share_the_rules_and_differ_in_limits(self):
+        import coding_task
+        normal = coding_task.parse_args(["run", "--website", "w", "--preset", "normal"])
+        patient = coding_task.parse_args(["run", "--website", "w", "--preset", "patient",
+                                          "--model", "qwen3:8b"])
+        for args in (normal, patient):
+            self.assertTrue(args.text_edits and args.module_hints and args.read_imports and args.edit_limit)
+            self.assertFalse(args.check_on_write)
+        limits = lambda a: (a.seconds, a.call_seconds, a.tool_budget, a.num_ctx, a.generation_cap)
+        self.assertEqual(limits(normal), (300, 120, 12, 8192, 2048))
+        self.assertEqual(limits(patient), (1800, 300, 30, 16384, 4096))
+
     def test_task_text_names_jest_and_the_example(self):
         task = coding_tasks.TASKS["books-store-test"]
         self.assertIn("Use Jest", task.text)

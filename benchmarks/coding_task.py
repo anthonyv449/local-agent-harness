@@ -26,6 +26,14 @@ PRESETS = {
     # spec 004: the spec 003 model with an 8192-token context, so a whole test file can be rewritten.
     "spec004": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 8192},
 }
+# The general harness rules from runs 9-11, as one set.
+RULES = {"generation_cap": 2048, "text_edits": True, "module_hints": True, "read_imports": True,
+         "edit_limit": True}
+# "normal" is run 11's setting. "patient" trades speed for room: a 30-minute run, 5 minutes per reply,
+# 30 tool calls, a 16K context and 4096 tokens per reply. Pass --model to compare models under the same limits.
+PRESETS["normal"] = {**PRESETS["spec004"], **RULES, "call_seconds": 120, "seconds": 300, "tool_budget": 12}
+PRESETS["patient"] = {**PRESETS["spec004"], **RULES, "num_ctx": 16384, "generation_cap": 4096,
+                      "call_seconds": 300, "seconds": 1800, "tool_budget": 30}
 
 
 def build_parser() -> argparse.ArgumentParser:
