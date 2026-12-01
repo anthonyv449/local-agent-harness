@@ -36,6 +36,31 @@ def first_error(output: str) -> str:
     return ""
 
 
+_MISSING_MODULE = re.compile(r"Cannot find module '([^']+)'")
+_SOURCE_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json")
+
+
+def _module_name(path: str) -> str:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    for suffix in _SOURCE_SUFFIXES:
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def module_hint(error: str, files: tuple[str, ...] | list[str]) -> str:
+    """For a missing-module error, name the allowed files whose name matches the missing module.
+
+    Only the operator's file lists are searched, never the whole working copy. Like a compiler's
+    "did you mean", it names candidates and does not change the agent's file."""
+    match = _MISSING_MODULE.search(error or "")
+    if not match:
+        return ""
+    wanted = _module_name(match.group(1))
+    found = [f for f in files if _module_name(f) == wanted]
+    return ("Allowed files with that name: " + ", ".join(found) + ".") if found else ""
+
+
 def jest_config(copy_root: Path, meta: Path) -> Path:
     """A harness-owned config that extends the repository's own and appends the network guard."""
     config = meta / "harness.jest.config.js"

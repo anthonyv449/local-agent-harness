@@ -5,7 +5,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from .coding_tools import CODING_TOOLS, EDIT_TOOL
-from .commands import first_error
+from .commands import first_error, module_hint
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
@@ -98,6 +98,8 @@ def run(
     run_tests: Callable[[], object] | None = None,
     allow_text_edits: bool = False,
     check_on_write: bool = False,
+    module_hints: bool = False,
+    call_seconds: float = 60,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -215,6 +217,12 @@ def run(
     last_tests_passed = None
     last_test_error = ""
     failed_test_reminder_used = False
+
+    def failure_text(output: str) -> tuple[str, str]:
+        """The first error line, and with --module-hints the allowed files named like a missing module."""
+        error = first_error(output)
+        hint = module_hint(error, workspace.readable + workspace.writable) if module_hints else ""
+        return (error + (" " + hint if hint else "")).strip(), hint
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
     read_lines: dict[str, set[int]] = {}
@@ -254,7 +262,7 @@ def run(
         for step in range(1, turn_limit + 1):
             preset_turn = None
             if exploration_exhausted and not budget_spent:
-                preset_turn = on_exploration_exhausted(messages, read_lines, min(60, remaining()))
+                preset_turn = on_exploration_exhausted(messages, read_lines, min(call_seconds, remaining()))
                 if preset_turn is None:
                     budget_spent = True
                     event("tool_budget_spent", step=step)
@@ -291,12 +299,12 @@ def run(
                 turn = preset_turn
             elif structured_action and select_source_action is not None:
                 event("structured_source_action_requested", step=step)
-                turn = select_source_action(messages, min(60, remaining()))
+                turn = select_source_action(messages, min(call_seconds, remaining()))
             elif structured_read and select_source_read is not None:
                 event("structured_source_read_requested", step=step)
-                turn = select_source_read(messages, min(60, remaining()))
+                turn = select_source_read(messages, min(call_seconds, remaining()))
             else:
-                turn = model.chat(messages, active_tools, min(60, remaining()))
+                turn = model.chat(messages, active_tools, min(call_seconds, remaining()))
             remaining()
             event("inference", step=step, **turn.metrics)
             if answer_only and turn.calls:
@@ -422,9 +430,10 @@ def run(
                                 tested_since_write = True
                                 last_tests_passed = (not check.timed_out and check.exit_code == 0
                                                      and check.counts.get("numTotalTests", 0) > 0)
-                                last_test_error = first_error(check.output) if not last_tests_passed else ""
+                                last_test_error, hint = failure_text(check.output) if not last_tests_passed else ("", "")
                                 source_range.update({"check_exit_code": check.exit_code,
-                                                     "check_passed": last_tests_passed})
+                                                     "check_passed": last_tests_passed,
+                                                     "module_hint": bool(hint)})
                                 result += (f" Automatic test run: {'passed' if last_tests_passed else 'failed'}, "
                                            f"{check.counts.get('numPassedTests', 0)} of "
                                            f"{check.counts.get('numTotalTests', 0)} tests passed."
@@ -436,12 +445,13 @@ def run(
                             tested_since_write = True
                             last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
                                                  and outcome.counts.get("numTotalTests", 0) > 0)
-                            last_test_error = first_error(outcome.output) if not last_tests_passed else ""
+                            last_test_error, hint = failure_text(outcome.output) if not last_tests_passed else ("", "")
                             source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
-                                            **outcome.counts}
+                                            **outcome.counts, "module_hint": bool(hint)}
                             result = (f"Exit code {outcome.exit_code}. Tests passed "
                                       f"{outcome.counts.get('numPassedTests', 0)} of "
-                                      f"{outcome.counts.get('numTotalTests', 0)}.\n{outcome.output}")
+                                      f"{outcome.counts.get('numTotalTests', 0)}.\n"
+                                      + (f"{hint}\n" if hint else "") + outcome.output)
                         status, decision = "ok", "allowed"
                     except PermissionError as error:
                         status = str(error) or "path_not_allowed"

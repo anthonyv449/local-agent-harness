@@ -335,6 +335,18 @@ class FirstErrorTests(TestCase):
                          "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'")
         self.assertEqual(first_error("PASS everything"), "")
 
+    def test_module_hint_names_only_allowed_files_with_the_same_module_name(self):
+        from agent_harness.commands import module_hint
+        files = ("remotes/books/store/useBookStore.js", "remotes/books/tests/useBookStore.test.js",
+                 "remotes/home/tests/useImageStore.test.js")
+        error = "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/useBookStore.test.js'"
+        self.assertEqual(module_hint(error, files),
+                         "Allowed files with that name: remotes/books/store/useBookStore.js.")
+        self.assertEqual(module_hint("Cannot find module '../stores/useBookStore.js'", files),
+                         "Allowed files with that name: remotes/books/store/useBookStore.js.")
+        self.assertEqual(module_hint("Cannot find module 'react-query'", files), "")
+        self.assertEqual(module_hint("Expected: 1", files), "")
+
 
 class TextEditTests(TestCase):
     def setUp(self):
@@ -389,3 +401,28 @@ class TextEditTests(TestCase):
         plain = ScriptedModel(Turn("x"), Turn("x"))
         run(plain, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None, tool_limit=2)
         self.assertNotIn("replace_text", [t["function"]["name"] for t in plain.requests[0][1]])
+
+    def test_module_hint_is_opt_in_and_reaches_the_test_result_and_reminder(self):
+        from agent_harness.commands import CommandResult
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        failing = CommandResult(1, 0.1, False, "Cannot find module '../lib/store' from 'tests/new.test.js'",
+                                {"numTotalTests": 0}, {})
+        hint = "Allowed files with that name: store.js."
+        for enabled in (True, False):
+            model = ScriptedModel(
+                Turn(calls=[call("write_file", path="tests/new.test.js", content="import a from '../stores';\n")]),
+                Turn(calls=[call("run_tests")]),
+                Turn("done"),
+                Turn("done"),
+            )
+            events = []
+            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: failing,
+                tool_limit=4, module_hints=enabled)
+            test_result = model.requests[2][0][-1]["content"]
+            reminder = model.requests[3][0][-1]["content"]
+            self.assertEqual(hint in test_result, enabled)
+            self.assertEqual(hint in reminder, enabled)
+            tool = [e for e in events if e.get("tool") == "run_tests"][0]
+            self.assertEqual(tool["module_hint"], enabled)

@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_command.add_argument("--keep", action="store_true")
     run_command.add_argument("--text-edits", action="store_true")
     run_command.add_argument("--check-on-write", action="store_true")
+    run_command.add_argument("--module-hints", action="store_true",
+                             help="After a missing-module error, name the allowed files with that module's name.")
+    run_command.add_argument("--call-seconds", type=float, default=60,
+                             help="Longest wait for one model reply, within the run deadline.")
     return parser
 
 
@@ -91,13 +95,15 @@ def main(argv=None) -> int:
             "preset": args.preset, "tool_budget": args.tool_budget, "deadline_s": args.seconds,
             "test_timeout_s": args.test_timeout, "readable": list(task.readable),
             "writable": list(task.writable), "grader": GRADERS[task.id].VERSION,
-            "text_edits": args.text_edits, "check_on_write": args.check_on_write})
+            "text_edits": args.text_edits, "check_on_write": args.check_on_write,
+            "module_hints": args.module_hints, "call_seconds": args.call_seconds})
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
     outcome, answer = "answer", ""
     try:
         try:
             answer = run(model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
                          workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
+                         module_hints=args.module_hints, call_seconds=args.call_seconds,
                          run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths,
                                                     timeout=args.test_timeout))
         except RunError as error:

@@ -64,3 +64,19 @@ Decision: add the edit tool. `--text-edits` offers `replace_text {path, old_text
 - **Read limit.** A read longer than 80 lines now returns the first 80 with a note to continue from line 81. Refusing it ended run 6 before any work.
 - **The model used the edit tool as a rewrite.** In run 8 the edit took 1,209 generated tokens, about twice the size of the file, and left the file the same size with the same import. That fits passing the whole file as both `old_text` and `new_text` (traces do not store content), so the edit cost more than a rewrite and changed nothing. Run 7 likely tried the same thing and ran out of generation tokens. `replace_text` now refuses an edit whose old and new text are the same (`no_change`), so a no-op costs a refusal instead of a silent success.
 - **It still never read the store.** The reminder named `Cannot find module '../stores/useBookStore'` and the readable list includes `remotes/books/store/useBookStore.js`, but the model read only its own test. Its answer asked the operator to check where the store is.
+
+## Hint for a missing module, and a longer reply limit
+
+Two more recorded flags, both off by default:
+
+- `--module-hints`: when a test run fails with `Cannot find module 'X'`, the harness names the allowed files with the same module name, for example "Allowed files with that name: remotes/books/store/useBookStore.js." It searches only the operator's file lists, appears in the run_tests result and in the failed-run reminder, and the trace records `module_hint: true` on that run_tests event.
+- `--call-seconds`: the longest wait for one model reply, within the run deadline. It was a fixed 60 s from spec 001. A 2048-token reply plus a slow prompt read can pass it.
+
+| Run | Change | Steps | Grade | Outcome |
+|---|---|---|---|---|
+| [9](coding-books-store-test-9.jsonl) | `--module-hints` | read the example, wrote 61 lines, tests failed to load with the hint; one `replace_text` fixed the import to `../store/`; tests loaded, 1 of 4 passed; next reply passed 60 s | Failed on the real store | `model_timeout`, 147.3 s |
+| [10](coding-books-store-test-10.jsonl) | `--call-seconds 120` | same as run 9 to 1 of 4; then two `replace_text` calls with the same old and new text (`no_change`) | Failed on the real store | `repeated_tool_failure`, 225.2 s |
+
+- **The hint fixed the import.** Both runs went from `../stores/` to `../store/` in one edit, and the suite loaded for the first time.
+- **The remaining failures come from guessing the store's behavior.** The tests expect `error` to hold a message like `'Internal Server Error'` and the 204 case to empty `books`. The store sets `error: true` and `empty: true`. The model never read `remotes/books/store/useBookStore.js` in any run since run 5.
+- **The edit tool is used as a whole-file replace.** Each `replace_text` took 1,200-1,300 generated tokens, about twice the file. In run 10 the model resent the file unchanged twice and the run stopped on the repeated refusal.
