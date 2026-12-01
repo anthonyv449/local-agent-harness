@@ -489,3 +489,15 @@ class TextEditTests(TestCase):
             self.assertEqual(notice in write_result, enabled and not read_first)
             write = [e for e in events if e.get("tool") == "write_file"][0]
             self.assertEqual(write.get("unread_imports"), (0 if read_first else 1) if enabled else None)
+
+    def test_test_guidance_is_opt_in_and_names_no_project(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel
+        from agent_harness.runtime import TEST_GUIDANCE, Turn, run
+        for enabled in (True, False):
+            model = ScriptedModel(Turn("x"), Turn("x"), Turn("x"))
+            run(model, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None,
+                tool_limit=2, test_guidance=enabled)
+            self.assertEqual(TEST_GUIDANCE in model.requests[0][0][0]["content"], enabled)
+        for word in ("store", "zustand", "book", "resume", "jest", "fetch"):
+            self.assertNotIn(word, TEST_GUIDANCE.lower())

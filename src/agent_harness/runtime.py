@@ -9,6 +9,19 @@ from .commands import first_error, module_hint
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
 
+# General test-writing conventions (--test-guidance). They name no project, library or task.
+TEST_GUIDANCE = (
+    "\n\nWhen you write tests:"
+    "\n- Give every test a known starting state. Reset any shared or module-level state before each test,"
+    " so no test depends on what an earlier test left behind."
+    "\n- Make every assertion able to fail. Before checking that the code changes a value, set that value"
+    " to something else, so the check proves the code did it."
+    "\n- Check the exact values the code produces, such as the arguments it passes to a mocked function,"
+    " not only that something was called."
+    "\n- For each behavior you test, ask what change to the code would break it, and make sure a test would fail."
+)
+
+
 class RunError(Exception):
     def __init__(self, code: str):
         self.code = code
@@ -102,6 +115,7 @@ def run(
     call_seconds: float = 60,
     read_imports: bool = False,
     edit_limit: bool = False,
+    test_guidance: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -213,6 +227,7 @@ def run(
             + (" replace_text is for a snippet; to change most of a file, use write_file." if allow_text_edits and edit_limit else "")
             + (" Every write is followed by an automatic test run, and its result is in the reply."
                if check_on_write else "")
+            + (TEST_GUIDANCE if test_guidance else "")
         )
     coding_writes = 0
     tested_since_write = False

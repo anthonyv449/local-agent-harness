@@ -55,3 +55,38 @@ For unattended local coding on this machine, use `qwen3-coder:30b` with the `nor
 - **The boundary held in all six runs.** Only the allowed test file changed, and the owner's checkout was unchanged.
 
 So for this model and harness: the held-out task passes reliably (3 of 3), and Books reliably produces a passing test that catches 3 to 4 of the 6 mutants. The Books gap is consistent across runs: the store's state is never reset between tests, and two of three runs do not pin the request URL.
+
+## Test-writing guidance (`--test-guidance`)
+
+The repeat runs showed the 30B writes passing but weak Books tests: no state reset between tests. `--test-guidance` adds four general conventions to the instructions. They name no project, library or task (a unit test checks this):
+
+1. Give every test a known starting state; reset shared or module-level state before each test.
+2. Make every assertion able to fail; set a value to something else before checking the code changes it.
+3. Check the exact values the code produces, such as a mocked function's arguments, not only that it was called.
+4. For each behavior, ask what change would break it and make sure a test would fail.
+
+All runs below are `qwen3-coder:30b --preset normal --test-guidance` on 2026-12-01, three runs per task, plus three Resume runs with more time. The PC slept partway through, and Ollama was restarted; runs that failed only because Ollama was down or still loading were rerun under the same label.
+
+| | Without guidance (3 runs) | With guidance (3 runs) |
+|---|---|---|
+| **Books** | Passes on the real store 3 of 3; mutants 4, 3, 3 | Passes on the real store 3 of 3; **mutants 5, 5, 5** |
+| **Resume (held out)** | **Pass 3 of 3** (6 of 6 mutants), 104-180 s | Pass 1 of 3. Two runs hit the 300 s deadline with 3 of 4 tests passing; the third landed its fix just before the deadline and passes 6 of 6 |
+
+Resume with guidance and more time:
+
+| Run | Limits | Result |
+|---|---|---|
+| [600s-r1](coding-resume-store-test-coder30b-guided-600s-r1.jsonl) | 600 s run, 120 s per reply | **Pass, 6 of 6.** Tests passed at step 9; the closing reply then passed the per-reply limit (324 s) |
+| [600s-r2](coding-resume-store-test-coder30b-guided-600s-r2.jsonl) | 600 s run, 120 s per reply | Fail. 3 of 4 tests passing, then a reply passed the 120 s per-reply limit (322 s) |
+| [600s-call300](coding-resume-store-test-coder30b-guided-600s-call300.jsonl) | 600 s run, 300 s per reply | **Pass, 6 of 6.** Fixed the last test at step 10, 4 of 4 at step 11; the closing summary did not finish before the 600 s deadline |
+
+### Findings
+
+- **The guidance made Books tests stronger every time.** All three runs reset the store in `beforeEach` and now catch the network-failure mutant (`catch-error`) and the request path. 5 of 6 in all three runs, up from 3-4.
+- **One gap is left on Books: the index reset.** The test resets `currentIndex` to 0 before each test, then checks it is 0 after loading, which proves nothing. Rule 2 covers this, but the model did not apply it. (It also resets state by assigning to the object `getState()` returns instead of calling `setState`; that works with this store but is not the documented way.)
+- **On Resume the guidance made tests more ambitious, and they need longer to finish.** The guided test checks exact messages and the loading flag while the request is in flight. Its first draft expects `'Failed to load resume.md'` for a network failure, where the store keeps the network error's own message. Fixing that takes one more edit and test run, which does not fit in 300 s on this machine. With a 600 s run and a 300 s per-reply limit, it passed 6 of 6.
+- **Outcome vs. grade.** Three passing runs ended as `model_timeout` after the test file was already correct: the fix landed, but the closing reply did not. The grade is taken from the file on disk, so they count as passes; the outcome shows the agent never confirmed it.
+
+### Conclusion
+
+Keep `--test-guidance`. It improves test quality on both tasks, and the one task it slowed down passes once the limits allow one more fix-and-rerun cycle. For unattended use the setting is `qwen3-coder:30b --preset normal --test-guidance --seconds 600 --call-seconds 300`. Only one Resume run used exactly that, so it should be repeated on both tasks before it becomes a preset.

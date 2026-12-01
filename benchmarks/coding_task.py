@@ -65,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="After a write, name allowed files the written file imports but the agent never read.")
     run_command.add_argument("--edit-limit", action="store_true",
                              help="Refuse a replace_text whose old_text is more than half the file.")
+    run_command.add_argument("--test-guidance", action="store_true",
+                             help="Add general test-writing conventions to the instructions.")
     return parser
 
 
@@ -109,7 +111,8 @@ def main(argv=None) -> int:
             "writable": list(task.writable), "grader": GRADERS[task.id].VERSION,
             "text_edits": args.text_edits, "check_on_write": args.check_on_write,
             "module_hints": args.module_hints, "call_seconds": args.call_seconds,
-            "read_imports": args.read_imports, "edit_limit": args.edit_limit})
+            "read_imports": args.read_imports, "edit_limit": args.edit_limit,
+            "test_guidance": args.test_guidance})
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
     outcome, answer = "answer", ""
     try:
@@ -118,6 +121,7 @@ def main(argv=None) -> int:
                          workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
                          module_hints=args.module_hints, call_seconds=args.call_seconds,
                          read_imports=args.read_imports, edit_limit=args.edit_limit,
+                         test_guidance=args.test_guidance,
                          run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths,
                                                     timeout=args.test_timeout))
         except RunError as error:
