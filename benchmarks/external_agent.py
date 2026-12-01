@@ -2,6 +2,7 @@
 
 export   Make a fresh working copy at the pinned commit and write the task for the agent.
 grade    After the agent finishes in that folder, run the same hidden grader and boundary checks.
+run      export, start Claude Code or Codex on the local model in that folder, then grade.
 
 The grader and its reference tests never go into the working copy. Results are JSON events like
 coding_task.py's, labelled with the agent and model, so they sit in the same comparison.
@@ -9,12 +10,17 @@ coding_task.py's, labelled with the agent and model, so they sit in the same com
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import time
 
+from agent_harness.unattended import keep_awake
 from agent_harness.workspace import WorkingCopy, check_root, default_root, owner_snapshot, verify_base
 
 from coding_grader import books_store, resume_store
+from external_agents import AGENTS, claude_command, codex_command
 from coding_tasks import TASKS
 
 GRADERS = {"books-store-test": books_store, "resume-store-test": resume_store}
@@ -32,7 +38,7 @@ def prompt_for(task) -> str:
     )
 
 
-def export(args) -> int:
+def _export(args) -> dict:
     task = TASKS[args.task]
     root = check_root(args.work_root, [args.website])
     base = root / "base" / task.commit[:12]
@@ -45,8 +51,61 @@ def export(args) -> int:
               "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "owner_before": owner_snapshot(args.website)}
     (copy.meta / "export.json").write_text(json.dumps(record), encoding="utf-8")
-    print(json.dumps({"event": "exported", "task": task.id, "copy": str(copy.root), "task_file": str(task_file)}))
+    return {"event": "exported", "task": task.id, "copy": str(copy.root), "task_file": str(task_file)}
+
+
+def export(args) -> int:
+    print(json.dumps(_export(args)))
     return 0
+
+
+def _summary(agent: str, stdout: str) -> dict:
+    """Counts from the agent's own output, never its text."""
+    if agent == "claude-code":
+        try:
+            data = json.loads(stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {}
+        return {"turns": data.get("num_turns"), "permission_denials": len(data.get("permission_denials") or []),
+                "is_error": data.get("is_error")}
+    return {"tool_runs": stdout.count("\nexec\n")}
+
+
+def run(args) -> int:
+    exported = _export(args)
+    copy = Path(exported["copy"])
+    task = TASKS[args.task]
+    prompt = Path(exported["task_file"]).read_text(encoding="utf-8")
+    homes = args.work_root / "agent-homes"
+    if args.agent == "claude-code":
+        command, extra = claude_command(task, args.model, homes / "claude")
+    else:
+        command, extra = codex_command(task, args.model, homes / "codex", copy)
+    started = time.monotonic()
+    process = subprocess.Popen(command, cwd=copy, env={**os.environ, **extra}, stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                               errors="replace")
+    try:
+        stdout, stderr = process.communicate(prompt, timeout=args.seconds)
+        outcome = "answer" if process.returncode == 0 else f"exit_{process.returncode}"
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+        process.kill()
+        stdout, stderr = process.communicate()
+        outcome = "deadline"
+    elapsed = round(time.monotonic() - started, 1)
+    (copy.parent / "meta" / "agent.stdout.txt").write_text(stdout or "", encoding="utf-8")
+    (copy.parent / "meta" / "agent.stderr.txt").write_text(stderr or "", encoding="utf-8")
+    event = {"event": "agent_run", "agent": args.agent, "model": args.model, "task": task.id,
+             "outcome": outcome, "elapsed_s": elapsed, "deadline_s": args.seconds,
+             **_summary(args.agent, stdout or "")}
+    print(json.dumps(event))
+    if args.trace_out:
+        with args.trace_out.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(event) + "\n")
+    args.copy, args.outcome, args.elapsed = copy, outcome, elapsed
+    return grade(args)
 
 
 def grade(args) -> int:
@@ -87,11 +146,17 @@ def grade(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("export", "grade"):
+    for name in ("export", "grade", "run"):
         command = commands.add_parser(name)
         command.add_argument("--website", type=Path, required=True)
         command.add_argument("--work-root", type=Path, default=default_root())
     commands.choices["export"].add_argument("--task", choices=tuple(TASKS), required=True)
+    run_command = commands.choices["run"]
+    run_command.add_argument("--task", choices=tuple(TASKS), required=True)
+    run_command.add_argument("--agent", choices=AGENTS, required=True)
+    run_command.add_argument("--model", default="qwen3-coder:30b")
+    run_command.add_argument("--seconds", type=float, default=1800, help="Wall-clock limit for the agent.")
+    run_command.add_argument("--trace-out", type=Path)
     grade_command = commands.choices["grade"]
     grade_command.add_argument("--copy", type=Path, required=True, help="The copy folder printed by export.")
     grade_command.add_argument("--agent", required=True, help="Label, e.g. claude-code or codex.")
@@ -104,7 +169,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    return export(args) if args.command == "export" else grade(args)
+    if args.command == "run":
+        with keep_awake():  # runs take many minutes; don't let the PC sleep partway through
+            return run(args)
+    return {"export": export, "grade": grade}[args.command](args)
 
 
 if __name__ == "__main__":
