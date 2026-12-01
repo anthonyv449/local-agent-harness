@@ -4,7 +4,24 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
+from .coding_tools import CHECK_TOOL, CODING_TOOLS, EDIT_TOOL
+from .commands import first_error, module_hint
+from . import isolation_check as isolation
+from . import mutation_check as mutation
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
+
+
+# General test-writing conventions (--test-guidance). They name no project, library or task.
+TEST_GUIDANCE = (
+    "\n\nWhen you write tests:"
+    "\n- Give every test a known starting state. Reset any shared or module-level state before each test,"
+    " so no test depends on what an earlier test left behind."
+    "\n- Make every assertion able to fail. Before checking that the code changes a value, set that value"
+    " to something else, so the check proves the code did it."
+    "\n- Check the exact values the code produces, such as the arguments it passes to a mocked function,"
+    " not only that something was called."
+    "\n- For each behavior you test, ask what change to the code would break it, and make sure a test would fail."
+)
 
 
 class RunError(Exception):
@@ -92,6 +109,18 @@ def run(
     free_unread_claims: bool = False,
     retry_empty_reply: bool = False,
     free_rejected_repeats: bool = False,
+    workspace=None,
+    run_tests: Callable[[], object] | None = None,
+    allow_text_edits: bool = False,
+    check_on_write: bool = False,
+    module_hints: bool = False,
+    call_seconds: float = 60,
+    read_imports: bool = False,
+    edit_limit: bool = False,
+    test_guidance: bool = False,
+    mutation_check: bool = False,
+    isolation_check: bool = False,
+    run_single: Callable[[str], object] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -189,6 +218,44 @@ def run(
             "Search results are leads. Required repositories: "
             + ", ".join(sorted(pending_source_repos)) + "."
         )
+    if (workspace is None) != (run_tests is None):
+        raise ValueError("Coding tasks need both a working copy and a test runner.")
+    if isolation_check and run_single is None:
+        raise ValueError("The isolation check needs a single-test runner.")
+    if workspace is not None:
+        tools.extend(CODING_TOOLS)
+        if allow_text_edits:
+            tools.append(EDIT_TOOL)
+        if mutation_check:
+            tools.append(CHECK_TOOL)
+        messages[0]["content"] += (
+            " You can read these files with read_file: " + ", ".join(workspace.readable + workspace.writable)
+            + ". You can write only these with write_file: " + ", ".join(workspace.writable)
+            + ". run_tests runs the task's tests. Run it after your last write, before answering."
+            + (" Use replace_text for small fixes instead of rewriting the whole file." if allow_text_edits else "")
+            + (" replace_text is for a snippet; to change most of a file, use write_file." if allow_text_edits and edit_limit else "")
+            + (" Every write is followed by an automatic test run, and its result is in the reply."
+               if check_on_write else "")
+            + (TEST_GUIDANCE if test_guidance else "")
+            + (" After run_tests passes, run check_tests to see whether your tests notice changes to the code,"
+               " and strengthen them for what it reports." if mutation_check else "")
+        )
+    coding_writes = 0
+    tested_since_write = False
+    coding_reminder_used = False
+    last_tests_passed = None
+    last_test_error = ""
+    failed_test_reminder_used = False
+    coding_reads: set[str] = set()
+    checked_since_write = False
+    mutation_reminder_used = False
+    isolation_note = ""
+
+    def failure_text(output: str) -> tuple[str, str]:
+        """The first error line, and with --module-hints the allowed files named like a missing module."""
+        error = first_error(output)
+        note = module_hint(error, workspace.readable + workspace.writable) if module_hints else ""
+        return (error + (" " + note if note else "")).strip(), note
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
     read_lines: dict[str, set[int]] = {}
@@ -228,7 +295,7 @@ def run(
         for step in range(1, turn_limit + 1):
             preset_turn = None
             if exploration_exhausted and not budget_spent:
-                preset_turn = on_exploration_exhausted(messages, read_lines, min(60, remaining()))
+                preset_turn = on_exploration_exhausted(messages, read_lines, min(call_seconds, remaining()))
                 if preset_turn is None:
                     budget_spent = True
                     event("tool_budget_spent", step=step)
@@ -265,12 +332,12 @@ def run(
                 turn = preset_turn
             elif structured_action and select_source_action is not None:
                 event("structured_source_action_requested", step=step)
-                turn = select_source_action(messages, min(60, remaining()))
+                turn = select_source_action(messages, min(call_seconds, remaining()))
             elif structured_read and select_source_read is not None:
                 event("structured_source_read_requested", step=step)
-                turn = select_source_read(messages, min(60, remaining()))
+                turn = select_source_read(messages, min(call_seconds, remaining()))
             else:
-                turn = model.chat(messages, active_tools, min(60, remaining()))
+                turn = model.chat(messages, active_tools, min(call_seconds, remaining()))
             remaining()
             event("inference", step=step, **turn.metrics)
             if answer_only and turn.calls:
@@ -288,6 +355,41 @@ def run(
                         "content": "Open relevant source before answering. Missing repository reads: "
                         + ", ".join(sorted(pending_source_repos)) + ".",
                     })
+                    continue
+                if workspace is not None and not coding_reminder_used and (
+                    coding_writes == 0 or not tested_since_write
+                ):
+                    # One reminder, based only on the run's own actions.
+                    coding_reminder_used = True
+                    event("coding_reminder", step=step, writes=coding_writes)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "Write the file before answering." if coding_writes == 0 else
+                        "Run run_tests after your last write, then answer."
+                    )})
+                    continue
+                if workspace is not None and last_tests_passed is False and not failed_test_reminder_used:
+                    # One reminder after a failing run, based only on the run's own test result.
+                    failed_test_reminder_used = True
+                    event("failed_test_reminder", step=step)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "The last test run failed"
+                        + (f" with: {last_test_error}" if last_test_error else "")
+                        + ". Read the files involved, fix the file, and run run_tests again before answering."
+                        + (f"\n{isolation_note}" if isolation_note else "")
+                    )})
+                    continue
+                if (mutation_check and last_tests_passed and tested_since_write and not checked_since_write
+                        and not mutation_reminder_used):
+                    # One reminder to check test strength once the tests pass.
+                    mutation_reminder_used = True
+                    event("mutation_reminder", step=step)
+                    messages.append({"role": "assistant", "content": turn.content})
+                    messages.append({"role": "user", "content": (
+                        "Your tests pass. Run check_tests to see whether they notice changes to the code, "
+                        "then answer."
+                    )})
                     continue
                 if pending:
                     raise RunError("required_fixtures_unread")
@@ -354,6 +456,82 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
+                coding_names = (("read_file", "write_file", "run_tests") + (("replace_text",) if allow_text_edits else ())
+                                + (("check_tests",) if mutation_check else ()))
+                if name in coding_names and workspace is not None:
+                    try:
+                        if name == "read_file":
+                            result = workspace.read(args)
+                            source_range = {"path": args["path"]}
+                            coding_reads.add(args["path"])
+                        elif name in ("write_file", "replace_text"):
+                            written = (workspace.write(args) if name == "write_file"
+                                       else workspace.replace(args, max_share=0.5 if edit_limit else None))
+                            coding_writes += 1
+                            tested_since_write = False
+                            checked_since_write = False
+                            source_range = {"path": written["path"], "written_bytes": written["bytes"],
+                                            "written_lines": written["lines"]}
+                            result = f"{'Wrote' if name == 'write_file' else 'Edited'} {written['path']}: {written['lines']} lines."
+                            if read_imports:
+                                # Read what you import: name allowed files this file imports that were never read.
+                                unread = [f for f in workspace.imports_of(written["path"]) if f not in coding_reads]
+                                source_range["unread_imports"] = len(unread)
+                                if unread:
+                                    hint = ("This file imports " + ", ".join(unread) + ", which you have not read. "
+                                            "Read it before running the tests.")
+                            if check_on_write:
+                                # Automatic check: the task's fixed test command, run by the harness.
+                                check = run_tests()
+                                tested_since_write = True
+                                last_tests_passed = (not check.timed_out and check.exit_code == 0
+                                                     and check.counts.get("numTotalTests", 0) > 0)
+                                last_test_error, module_note = failure_text(check.output) if not last_tests_passed else ("", "")
+                                source_range.update({"check_exit_code": check.exit_code,
+                                                     "check_passed": last_tests_passed,
+                                                     "module_hint": bool(module_note)})
+                                result += (f" Automatic test run: {'passed' if last_tests_passed else 'failed'}, "
+                                           f"{check.counts.get('numPassedTests', 0)} of "
+                                           f"{check.counts.get('numTotalTests', 0)} tests passed."
+                                           + (f" First error: {last_test_error}" if last_test_error else ""))
+                        elif name == "check_tests":
+                            if args != {}:
+                                raise ValueError("invalid_arguments")
+                            summary = mutation.check(workspace, run_tests)
+                            checked_since_write = summary["status"] == "ok"
+                            result = summary["message"]
+                            source_range = {key: summary[key] for key in ("mutants", "caught", "survivors")
+                                            if key in summary}
+                            source_range["check_status"] = summary["status"]
+                        else:
+                            if args != {}:
+                                raise ValueError("invalid_arguments")
+                            outcome = run_tests()
+                            tested_since_write = True
+                            last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
+                                                 and outcome.counts.get("numTotalTests", 0) > 0)
+                            last_test_error, module_note = failure_text(outcome.output) if not last_tests_passed else ("", "")
+                            source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
+                                            **outcome.counts, "module_hint": bool(module_note)}
+                            isolation_note = ""
+                            if isolation_check and not last_tests_passed and not outcome.timed_out:
+                                # Rerun each failing test alone to tell shared state from a broken test.
+                                isolated = isolation.check(getattr(outcome, "failed_tests", []), run_single)
+                                isolation_note = isolated["note"]
+                                source_range.update({"isolation_checked": isolated["checked"],
+                                                     "order_dependent": isolated["order_dependent"]})
+                            result = (f"Exit code {outcome.exit_code}. Tests passed "
+                                      f"{outcome.counts.get('numPassedTests', 0)} of "
+                                      f"{outcome.counts.get('numTotalTests', 0)}.\n"
+                                      + (f"{module_note}\n" if module_note else "")
+                                      + (f"{isolation_note}\n" if isolation_note else "") + outcome.output)
+                        status, decision = "ok", "allowed"
+                    except PermissionError as error:
+                        status = str(error) or "path_not_allowed"
+                    except ValueError as error:
+                        status = str(error) or "invalid_arguments"
+                        if status == "edit_too_large":
+                            hint = "old_text covers most of the file. Use write_file to rewrite it."
                 if name == "claim_missing_link" and sources is not None and sources.allow_missing_links:
                     status = "invalid_arguments"
                     try:
@@ -502,6 +680,7 @@ def run(
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
                         "read_source", "read_candidate", "claim_link", "claim_missing_link",
+                        "read_file", "write_file", "run_tests", "replace_text", "check_tests",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),

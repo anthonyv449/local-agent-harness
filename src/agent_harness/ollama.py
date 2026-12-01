@@ -15,6 +15,10 @@ APPROVED_MODELS = {
     DEFAULT_MODEL: {"digest": MODEL_DIGEST, "thinking": False},
     "qwen3:8b": {"digest": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
                  "thinking": True},
+    # Approved 2026-11-30 for the spec 004 limits-and-model comparison. A coding-tuned mixture of
+    # experts (30.5B total, 3.3B active per token) that does not think. Mostly runs from system RAM.
+    "qwen3-coder:30b": {"digest": "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca",
+                        "thinking": False},
 }
 OPTIONS = {"num_ctx": 4096, "num_predict": 512, "temperature": 0, "seed": 42}
 # Qwen's published sampling for thinking mode. Greedy decoding can loop while thinking.
