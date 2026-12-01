@@ -33,7 +33,7 @@ A first 8B patient pair with a 2,048-token reply cap is kept as `*-8b-patient-ca
 - **More room did not help the 8B.** It did not run out of time; it gave up or got stuck. With the patient limits it answered with failing tests, sent no-op edits, or replied at length without calling the write tool (traces keep sizes, not text, so what those replies said is not recorded).
 - **More room did not help the 30B either.** Books came out the same (4 of 6), just finishing cleanly instead of at the deadline. On Resume the patient run took five times as long and caught one fewer mutant (it missed the request path). Each cell is one run, and a different context size changes even greedy output, so this is not evidence that the longer limits hurt.
 - **What the 30B's Books test misses.** It never resets the store between tests. `error` stays `true` from the error-status test, so the network-failure test passes even when the store's catch block is removed; `currentIndex` is already 0, so the index reset is not checked. Those are the two surviving mutants (`catch-error`, `success-index`). The grader is catching a real test-quality gap, not a technicality.
-- **Speed.** The 30B was not slow despite living mostly in RAM: 180-350 s for the runs it finished under normal limits, comparable to the 8B.
+- **Speed.** The 30B was not slow despite living mostly in RAM: three of its four runs took 180-350 s, comparable to the 8B. The patient Resume run took 954 s.
 
 ## Conclusion
 
