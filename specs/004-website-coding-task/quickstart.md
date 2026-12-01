@@ -40,3 +40,10 @@ What `--unattended` (part of `auto`) does:
 - **Retries infrastructure failures only**: if Ollama becomes unavailable, the run starts again in a fresh working copy, once by default (`--retries`). A run the model fails is never retried. Each attempt has its own `pilot` event with `attempt`, `ollama_started`, `warm_up_s` and `kept_awake`, and a `retry` event records why.
 
 Several runs in a row: `benchmarks\run_matrix.ps1 -Model qwen3-coder:30b -Preset auto -Label <label>`. Progress: `benchmarks\matrix_status.ps1 -Pattern <label>`.
+
+## Test-strength checks
+
+- `--mutation-check` offers `check_tests`: small generic changes to the functions the tests call, reporting the ones no test noticed.
+- `--isolation-check`: when tests fail, each failing test is rerun alone; tests that pass alone but fail together are named as sharing state.
+- `--preset isolated` turns on both, with the `auto` limits and unattended safeguards.
+- By hand: `python benchmarks/mutation_probe.py --task books-store-test --test <file> [--isolation]`.

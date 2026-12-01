@@ -55,6 +55,7 @@ These block every user story.
 - [x] T026 [US1] Add `--test-guidance` (four general test-writing conventions) and run `qwen3-coder:30b --preset normal` with it, three runs per task. Result: Books 5/6 mutants in 3 of 3 runs (up from 3-4); Resume needs one more fix cycle and passes 6/6 with a 600 s run and 300 s per reply.
 - [x] T027 [US1] Add `--unattended` (keep awake, start Ollama, cold-load warm-up, infrastructure-only retries) and the `auto` preset, and repeat it on both tasks. Result: safeguards worked (Ollama started from down, 26.6 s load); Books 4, 4, 5 of 6 mutants; Resume passed 1 of 3. The guidance is followed inconsistently, so `auto` is not yet better than `normal`.
 - [x] T028 [US1] Add `check_tests` behind `--mutation-check` (generic mutations of the functions the tests call, survivors reported with line numbers, file restored exactly), the `checked` preset, and `benchmarks/mutation_probe.py`; run it three times per task. Result: Books 1 of 3 passing (5/6 mutants), Resume 0 of 3. The check helps weak passing tests, but the runs failed earlier, on tests that share store state.
+- [x] T029 [US1] Add the isolation check behind `--isolation-check` (rerun each failing test alone; name tests that pass alone but fail together), `failed_tests` in Jest results, the `isolated` preset, and `--isolation` in the probe; run it three times per task. Result: Books passes on the real store 3 of 3 with 5/6 mutants each; Resume passes 2 of 3 (6/6).
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)
 

@@ -560,3 +560,9 @@ class MutationLoopTests(TestCase):
         self.assertTrue(args.mutation_check and args.unattended)
         self.assertFalse(args.test_guidance)
         self.assertEqual((args.model, args.seconds, args.call_seconds), ("qwen3-coder:30b", 600, 300))
+
+    def test_isolated_preset_adds_the_isolation_check(self):
+        import coding_task
+        args = coding_task.parse_args(["run", "--website", "w", "--preset", "isolated"])
+        self.assertTrue(args.isolation_check and args.mutation_check and args.unattended)
+        self.assertFalse(args.test_guidance)

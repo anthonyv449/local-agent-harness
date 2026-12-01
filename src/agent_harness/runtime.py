@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .coding_tools import CHECK_TOOL, CODING_TOOLS, EDIT_TOOL
 from .commands import first_error, module_hint
+from . import isolation_check as isolation
 from . import mutation_check as mutation
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
@@ -118,6 +119,8 @@ def run(
     edit_limit: bool = False,
     test_guidance: bool = False,
     mutation_check: bool = False,
+    isolation_check: bool = False,
+    run_single: Callable[[str], object] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -217,6 +220,8 @@ def run(
         )
     if (workspace is None) != (run_tests is None):
         raise ValueError("Coding tasks need both a working copy and a test runner.")
+    if isolation_check and run_single is None:
+        raise ValueError("The isolation check needs a single-test runner.")
     if workspace is not None:
         tools.extend(CODING_TOOLS)
         if allow_text_edits:
@@ -244,6 +249,7 @@ def run(
     coding_reads: set[str] = set()
     checked_since_write = False
     mutation_reminder_used = False
+    isolation_note = ""
 
     def failure_text(output: str) -> tuple[str, str]:
         """The first error line, and with --module-hints the allowed files named like a missing module."""
@@ -371,6 +377,7 @@ def run(
                         "The last test run failed"
                         + (f" with: {last_test_error}" if last_test_error else "")
                         + ". Read the files involved, fix the file, and run run_tests again before answering."
+                        + (f"\n{isolation_note}" if isolation_note else "")
                     )})
                     continue
                 if (mutation_check and last_tests_passed and tested_since_write and not checked_since_write
@@ -506,10 +513,18 @@ def run(
                             last_test_error, module_note = failure_text(outcome.output) if not last_tests_passed else ("", "")
                             source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
                                             **outcome.counts, "module_hint": bool(module_note)}
+                            isolation_note = ""
+                            if isolation_check and not last_tests_passed and not outcome.timed_out:
+                                # Rerun each failing test alone to tell shared state from a broken test.
+                                isolated = isolation.check(getattr(outcome, "failed_tests", []), run_single)
+                                isolation_note = isolated["note"]
+                                source_range.update({"isolation_checked": isolated["checked"],
+                                                     "order_dependent": isolated["order_dependent"]})
                             result = (f"Exit code {outcome.exit_code}. Tests passed "
                                       f"{outcome.counts.get('numPassedTests', 0)} of "
                                       f"{outcome.counts.get('numTotalTests', 0)}.\n"
-                                      + (f"{module_note}\n" if module_note else "") + outcome.output)
+                                      + (f"{module_note}\n" if module_note else "")
+                                      + (f"{isolation_note}\n" if isolation_note else "") + outcome.output)
                         status, decision = "ok", "allowed"
                     except PermissionError as error:
                         status = str(error) or "path_not_allowed"

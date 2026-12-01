@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from agent_harness.commands import run_jest
+from agent_harness.commands import exact_name_pattern, run_jest
 from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
 from agent_harness.runtime import RunError, run
 from agent_harness.unattended import ensure_ollama, keep_awake, run_with_retries, warm_up
@@ -43,6 +43,8 @@ PRESETS["auto"] = {**PRESETS["normal"], "model": "qwen3-coder:30b", "test_guidan
                    "call_seconds": 300, "tool_budget": 16, "num_ctx": 16384, "unattended": True}
 # "checked" replaces the written guidance with the mutation check the agent can run (check_tests).
 PRESETS["checked"] = {**PRESETS["auto"], "test_guidance": False, "mutation_check": True}
+# "isolated" adds the isolation check, which names tests that fail only because of leftover state.
+PRESETS["isolated"] = {**PRESETS["checked"], "isolation_check": True}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -78,6 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Add general test-writing conventions to the instructions.")
     run_command.add_argument("--mutation-check", action="store_true",
                              help="Offer check_tests, which reports code changes the agent's tests miss.")
+    run_command.add_argument("--isolation-check", action="store_true",
+                             help="When tests fail, rerun each failing test alone and report tests that share state.")
     run_command.add_argument("--unattended", action="store_true",
                              help="Keep the PC awake, start Ollama if it is down, allow a cold model load, "
                                   "and retry infrastructure failures.")
@@ -149,7 +153,7 @@ def _run(args, task, root, record, awake) -> int:
                 "module_hints": args.module_hints, "call_seconds": args.call_seconds,
                 "read_imports": args.read_imports, "edit_limit": args.edit_limit,
                 "test_guidance": args.test_guidance, "mutation_check": args.mutation_check,
-                "unattended": args.unattended, "kept_awake": awake,
+                "isolation_check": args.isolation_check, "unattended": args.unattended, "kept_awake": awake,
                 "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
         if state["copy"] is not None:
             state["copy"].delete()
@@ -161,7 +165,9 @@ def _run(args, task, root, record, awake) -> int:
                 workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
                 module_hints=args.module_hints, call_seconds=args.call_seconds,
                 read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
-                mutation_check=args.mutation_check,
+                mutation_check=args.mutation_check, isolation_check=args.isolation_check,
+                run_single=lambda name: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout,
+                                                 name_pattern=exact_name_pattern(name)),
                 run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout))
             return "answer"
         except RunError as error:

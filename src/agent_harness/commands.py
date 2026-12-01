@@ -1,5 +1,5 @@
 """The one fixed test command a coding task may run (spec 004). No shell, no other commands."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 import re
@@ -20,6 +20,7 @@ class CommandResult:
     output: str
     counts: dict
     suites: dict  # test file relative to the copy -> "passed" or "failed"
+    failed_tests: list = field(default_factory=list)  # full names of failed tests, from Jest's report
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -74,7 +75,16 @@ def jest_config(copy_root: Path, meta: Path) -> Path:
     return config
 
 
-def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeout: float = 120) -> CommandResult:
+_JS_SPECIAL = set("\\^$.|?*+()[]{}/")
+
+
+def exact_name_pattern(name: str) -> str:
+    """A Jest --testNamePattern that matches one test's full name exactly."""
+    return "^" + "".join("\\" + c if c in _JS_SPECIAL else c for c in name) + "$"
+
+
+def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeout: float = 120,
+             name_pattern: str | None = None) -> CommandResult:
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("Node is required.")
@@ -84,6 +94,7 @@ def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeou
     command = [node, str(copy_root / "node_modules" / "jest" / "bin" / "jest.js"),
                "--config", str(jest_config(copy_root, meta)), "--runInBand", "--ci", "--json",
                "--outputFile", str(report),
+               *(["--testNamePattern", name_pattern] if name_pattern else []),
                # Jest matches patterns against native paths, which use backslashes on Windows.
                *(path.replace("/", "[\\\\/]") for path in test_paths)]
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE")
@@ -100,7 +111,7 @@ def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeou
         process.kill()
         output, _ = process.communicate()
         timed_out = True
-    counts, suites = {}, {}
+    counts, suites, failed = {}, {}, []
     if report.exists():
         data = json.loads(report.read_text(encoding="utf-8"))
         counts = {key: data.get(key, 0) for key in (
@@ -112,8 +123,10 @@ def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeou
             except ValueError:
                 continue
             suites[key] = result.get("status", "failed")
+            failed += [test.get("fullName", "") for test in result.get("assertionResults", [])
+                       if test.get("status") == "failed" and test.get("fullName")]
     text = output.decode("utf-8", "replace")
     if len(text) > MAX_OUTPUT:
         text = text[:MAX_OUTPUT // 2] + "\n[output truncated]\n" + text[-MAX_OUTPUT // 2:]
     return CommandResult(None if timed_out else process.returncode, round(time.monotonic() - started, 2),
-                         timed_out, text, counts, suites)
+                         timed_out, text, counts, suites, failed)

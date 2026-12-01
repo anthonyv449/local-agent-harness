@@ -148,3 +148,36 @@ Checked with `benchmarks/mutation_probe.py` before any agent run, on Books: the 
 | normal + guidance | 3 of 3 / **5, 5, 5** | 1 of 3 |
 | auto (guidance, 600 s) | 3 of 3 / 4, 4, 5 | 1 of 3 |
 | checked (mutation check, 600 s) | 1 of 3 / 5 | 0 of 3 |
+
+## Isolation check (`--isolation-check`)
+
+When `run_tests` fails, the harness reruns each failing test on its own (up to 5, with Jest's `--testNamePattern` and the exact full name). A test that passes alone but fails in the full run depends on state an earlier test left behind; the run_tests result and the failed-run reminder then say so and name the tests. If the failing tests also fail alone, the note says the cause is inside the test or the code instead. It knows nothing about the task; it only compares two runs of the same test. Traces record `isolation_checked` and `order_dependent` counts.
+
+Checked before any agent run with `benchmarks/mutation_probe.py --isolation` on two saved failures: Resume `checked-r1` (no reset) flagged 1 of 2 failing tests as sharing state in 9.6 s; Books `checked-r1` (`loadBooks()` in `beforeEach`) flagged 2 of 4 in 16 s.
+
+`isolated` preset = `checked` + `--isolation-check` (both checks on). Three runs per task:
+
+| Run | Books | Resume (held out) |
+|---|---|---|
+| [r1](coding-books-store-test-coder30b-isolated-r1.jsonl) / [R](coding-resume-store-test-coder30b-isolated-r1.jsonl) | Passes, **5 of 6**. 2 of 5 → isolation flagged 2 tests → 5 of 5; `check_tests` 12 of 12 (274 s) | **Pass, 6 of 6.** 1 of 4 → 2 of 4 → isolation flagged 2 → 4 of 4; `check_tests` 9 of 9 |
+| [r2](coding-books-store-test-coder30b-isolated-r2.jsonl) / [R](coding-resume-store-test-coder30b-isolated-r2.jsonl) | Passes, **5 of 6** (286 s) | Fail. Its reset attempt broke every test (0 of 4), then back to 2 of 4 at the deadline |
+| [r3](coding-books-store-test-coder30b-isolated-r3.jsonl) / [R](coding-resume-store-test-coder30b-isolated-r3.jsonl) | Passes, **5 of 6** (337 s) | **Pass, 6 of 6.** Isolation flagged 2 → 4 of 4 at step 13 |
+
+### Findings
+
+- **The isolation check unblocked the failing runs.** In five of six runs the tests went from failing to passing right after a note that named tests sharing state. With the mutation check alone, five of six runs never got their tests passing.
+- **Books is now consistent: 5 of 6 in all three runs.** The one survivor is always `success-index` (the store resetting `currentIndex` after a load). The agent's check changes `currentIndex: 0` to `1`, which the tests catch; the grader's mutant removes the reset, which the tests miss because `currentIndex` starts at 0. The mutation check reported 12 of 12, so the agent had no signal left to act on.
+- **Resume passes 2 of 3**, against 0 of 3 with the mutation check alone and 3 of 3 with plain `normal` (simpler tests). The failure was a reset written wrongly, not a missing one.
+- **The runs are slower.** Passing Resume runs ran to the 600 s limit; the closing summary did not finish in two of them, though the test file was already correct.
+
+### All 30B settings so far (three runs each)
+
+| Setting | Books: real store / mutants | Resume: full passes |
+|---|---|---|
+| normal | 3 of 3 / 4, 3, 3 | **3 of 3** |
+| normal + guidance | 3 of 3 / 5, 5, 5 | 1 of 3 |
+| auto (guidance, 600 s) | 3 of 3 / 4, 4, 5 | 1 of 3 |
+| checked (mutation check, 600 s) | 1 of 3 / 5 | 0 of 3 |
+| **isolated (mutation + isolation checks, 600 s)** | **3 of 3 / 5, 5, 5** | 2 of 3 |
+
+`isolated` writes the strongest tests (Books 5 of 6 every time, Resume tests that catch all 6 mutants when they pass); `normal` is the most reliable on the simpler held-out task. Neither fully passes Books.
