@@ -53,7 +53,7 @@ These block every user story.
 - [x] T025 [US1] Compare longer limits (`--preset patient`) with a larger model (`qwen3-coder:30b`, approved by digest) on both tasks, in docs/experiments/coding-limits-and-models.md. Result: the 30B passes the held-out Resume task (6/6 under normal limits) and writes a passing Books test (4/6 mutants); longer limits help neither model.
 - [x] T017 [US1] Repeat the run and record whether the outcome matches (SC-003). Used `qwen3-coder:30b --preset normal`, three runs per task: Resume passed 3 of 3 with a byte-identical test; Books passed on the real store 3 of 3 with 4, 3 and 3 mutants caught (runs 2 and 3 identical).
 - [x] T026 [US1] Add `--test-guidance` (four general test-writing conventions) and run `qwen3-coder:30b --preset normal` with it, three runs per task. Result: Books 5/6 mutants in 3 of 3 runs (up from 3-4); Resume needs one more fix cycle and passes 6/6 with a 600 s run and 300 s per reply.
-- [ ] T027 [US1] Repeat `qwen3-coder:30b --preset normal --test-guidance --seconds 600 --call-seconds 300` on both tasks before making it a preset.
+- [x] T027 [US1] Add `--unattended` (keep awake, start Ollama, cold-load warm-up, infrastructure-only retries) and the `auto` preset, and repeat it on both tasks. Result: safeguards worked (Ollama started from down, 26.6 s load); Books 4, 4, 5 of 6 mutants; Resume passed 1 of 3. The guidance is followed inconsistently, so `auto` is not yet better than `normal`.
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)
 

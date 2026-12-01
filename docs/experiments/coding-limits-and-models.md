@@ -90,3 +90,29 @@ Resume with guidance and more time:
 ### Conclusion
 
 Keep `--test-guidance`. It improves test quality on both tasks, and the one task it slowed down passes once the limits allow one more fix-and-rerun cycle. For unattended use the setting is `qwen3-coder:30b --preset normal --test-guidance --seconds 600 --call-seconds 300`. Only one Resume run used exactly that, so it should be repeated on both tasks before it becomes a preset.
+
+## Unattended safeguards and the `auto` preset (T027)
+
+`--unattended` keeps the PC awake for the run, starts Ollama if it is down, allows a 300 s cold model load, and retries a run once if Ollama becomes unavailable. Model failures are never retried. `auto` = `normal` rules + `qwen3-coder:30b` + `--test-guidance` + 600 s run, 300 s per reply, 16 tool calls, 16K context + `--unattended`.
+
+Before the first run Ollama was stopped on purpose. The run started it and loaded the model in 26.6 s (`ollama_started: true`, `warm_up_s: 26.6`, `kept_awake: true` in the pilot event). No retries were needed in any run.
+
+| Run | Books | Resume (held out) |
+|---|---|---|
+| [auto-r1](coding-books-store-test-coder30b-auto-r1.jsonl) / [R](coding-resume-store-test-coder30b-auto-r1.jsonl) | Passes, 4 of 6 mutants (231 s) | **Pass, 6 of 6** (334 s) |
+| [auto-r2](coding-books-store-test-coder30b-auto-r2.jsonl) / [R](coding-resume-store-test-coder30b-auto-r2.jsonl) | Passes, 4 of 6 (168 s) | Fail. Stuck at 4 of 6 tests until the 600 s deadline |
+| [auto-r3](coding-books-store-test-coder30b-auto-r3.jsonl) / [R](coding-resume-store-test-coder30b-auto-r3.jsonl) | Passes, 5 of 6 (155 s) | Fail. Stuck at 4 of 6 tests until the 600 s deadline |
+
+- **Why Resume failed.** The passing run reset the store in `beforeEach`. The two failing runs did not, despite the guidance, so the markdown from the success test leaked into the error tests and their "stays empty on error" checks failed. The model spent the rest of the run on other changes and never found the cause.
+- **The guidance is followed inconsistently.** When the model follows it, tests are stronger. When it doesn't, the more ambitious test (six tests, exact values, the loading flag mid-request) is harder to get passing than the unguided one.
+
+### All 30B settings so far (three runs each unless noted)
+
+| Setting | Books: real store / mutants | Resume: full passes |
+|---|---|---|
+| normal | 3 of 3 / 4, 3, 3 | **3 of 3** |
+| normal + guidance | 3 of 3 / **5, 5, 5** | 1 of 3 |
+| normal + guidance + 600 s (3 runs, two reply limits) | not run | 2 of 3 |
+| auto (guidance + 600 s / 300 s per reply, 16 tools, 16K) | 3 of 3 / 4, 4, 5 | 1 of 3 |
+
+No setting fully passes Books. Without guidance, the 30B passes the held-out task every time but writes weaker Books tests. With guidance, Books tests are stronger but Resume becomes unreliable. The guidance alone does not reliably produce isolated tests; a check the agent can run (mutation feedback, option 3) is the likely next step.

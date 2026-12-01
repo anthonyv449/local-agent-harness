@@ -4,6 +4,7 @@ prepare is the operator step and the only one that uses the network. run never c
 or deploys. The trace stores sizes, counts, and outcomes, never file contents or model text.
 """
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import shutil
@@ -12,6 +13,7 @@ import sys
 from agent_harness.commands import run_jest
 from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
 from agent_harness.runtime import RunError, run
+from agent_harness.unattended import ensure_ollama, keep_awake, run_with_retries, warm_up
 from agent_harness.workspace import (
     WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
 )
@@ -34,6 +36,11 @@ RULES = {"generation_cap": 2048, "text_edits": True, "module_hints": True, "read
 PRESETS["normal"] = {**PRESETS["spec004"], **RULES, "call_seconds": 120, "seconds": 300, "tool_budget": 12}
 PRESETS["patient"] = {**PRESETS["spec004"], **RULES, "num_ctx": 16384, "generation_cap": 4096,
                       "call_seconds": 300, "seconds": 1800, "tool_budget": 30}
+# "auto" is the setting for unattended use, from the 2026-12-01 runs: the 30B coder with test guidance,
+# room for one more fix-and-rerun cycle (600 s run, 300 s per reply, 16 tool calls, 16K context),
+# and the unattended safeguards.
+PRESETS["auto"] = {**PRESETS["normal"], "model": "qwen3-coder:30b", "test_guidance": True, "seconds": 600,
+                   "call_seconds": 300, "tool_budget": 16, "num_ctx": 16384, "unattended": True}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -67,6 +74,11 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Refuse a replace_text whose old_text is more than half the file.")
     run_command.add_argument("--test-guidance", action="store_true",
                              help="Add general test-writing conventions to the instructions.")
+    run_command.add_argument("--unattended", action="store_true",
+                             help="Keep the PC awake, start Ollama if it is down, allow a cold model load, "
+                                  "and retry infrastructure failures.")
+    run_command.add_argument("--retries", type=int, choices=range(0, 4), default=1,
+                             help="With --unattended, reruns after an infrastructure failure (never a model failure).")
     return parser
 
 
@@ -97,35 +109,66 @@ def main(argv=None) -> int:
             trace.write(line + "\n")
             trace.flush()
 
+    with keep_awake() if args.unattended else nullcontext(False) as awake:
+        return _run(args, task, root, record, awake)
+
+
+def _run(args, task, root, record, awake) -> int:
     before = owner_snapshot(args.website)
     base = root / "base" / task.commit[:12]
     verify_base(base, task.commit)
     think = None if args.think is None else args.think == "on"
     model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think, num_ctx=args.num_ctx)
-    digest = model.verify_local_model(10)
-    model.chat([{"role": "user", "content": "Reply with OK."}], [], 60)
-    record({"event": "pilot", "task": task.id, "commit": task.commit, "model": model.name, "digest": digest,
-            "runtime": request("/api/version", 10)["version"], "options": model.options, "think": args.think,
-            "preset": args.preset, "tool_budget": args.tool_budget, "deadline_s": args.seconds,
-            "test_timeout_s": args.test_timeout, "readable": list(task.readable),
-            "writable": list(task.writable), "grader": GRADERS[task.id].VERSION,
-            "text_edits": args.text_edits, "check_on_write": args.check_on_write,
-            "module_hints": args.module_hints, "call_seconds": args.call_seconds,
-            "read_imports": args.read_imports, "edit_limit": args.edit_limit,
-            "test_guidance": args.test_guidance})
-    copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
-    outcome, answer = "answer", ""
-    try:
+
+    def prepare_model(attempt: int) -> dict:
+        # Unattended runs start Ollama if needed and allow a cold load of the model from disk.
+        ollama = ensure_ollama(request) if args.unattended else {"version": request("/api/version", 10)["version"],
+                                                                 "started": False}
+        digest = model.verify_local_model(10)
+        warm_s = warm_up(model, 300 if args.unattended else 60)
+        return {"digest": digest, "runtime": ollama["version"], "ollama_started": ollama["started"],
+                "warm_up_s": warm_s}
+
+    state = {"copy": None, "answer": ""}
+
+    def attempt(number: int) -> str:
         try:
-            answer = run(model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
-                         workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
-                         module_hints=args.module_hints, call_seconds=args.call_seconds,
-                         read_imports=args.read_imports, edit_limit=args.edit_limit,
-                         test_guidance=args.test_guidance,
-                         run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths,
-                                                    timeout=args.test_timeout))
+            ready = prepare_model(number)
         except RunError as error:
-            outcome = error.code
+            return error.code
+        record({"event": "pilot", "attempt": number, "task": task.id, "commit": task.commit, "model": model.name,
+                "digest": ready["digest"], "runtime": ready["runtime"], "options": model.options,
+                "think": args.think, "preset": args.preset, "tool_budget": args.tool_budget,
+                "deadline_s": args.seconds, "test_timeout_s": args.test_timeout, "readable": list(task.readable),
+                "writable": list(task.writable), "grader": GRADERS[task.id].VERSION,
+                "text_edits": args.text_edits, "check_on_write": args.check_on_write,
+                "module_hints": args.module_hints, "call_seconds": args.call_seconds,
+                "read_imports": args.read_imports, "edit_limit": args.edit_limit,
+                "test_guidance": args.test_guidance, "unattended": args.unattended, "kept_awake": awake,
+                "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
+        if state["copy"] is not None:
+            state["copy"].delete()
+        copy = state["copy"] = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
+        state["answer"] = ""
+        try:
+            state["answer"] = run(
+                model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
+                workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
+                module_hints=args.module_hints, call_seconds=args.call_seconds,
+                read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
+                run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout))
+            return "answer"
+        except RunError as error:
+            return error.code
+
+    outcome = run_with_retries(attempt, lambda number: None,
+                               retries=args.retries if args.unattended else 0, record=record)
+    if state["copy"] is None:
+        record({"event": "grade", "grader": GRADERS[task.id].VERSION, "passed": False, "outcome": outcome,
+                "test_written": False})
+        return 1
+    copy, answer = state["copy"], state["answer"]
+    try:
         changed = copy.changed_files()
         target = copy.root / task.writable[0]
         content = target.read_text(encoding="utf-8") if target.is_file() else None

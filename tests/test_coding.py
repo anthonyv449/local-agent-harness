@@ -501,3 +501,15 @@ class TextEditTests(TestCase):
             self.assertEqual(TEST_GUIDANCE in model.requests[0][0][0]["content"], enabled)
         for word in ("store", "zustand", "book", "resume", "jest", "fetch"):
             self.assertNotIn(word, TEST_GUIDANCE.lower())
+
+
+class AutoPresetTests(TestCase):
+    def test_auto_preset_is_the_unattended_30b_setting(self):
+        import coding_task
+        args = coding_task.parse_args(["run", "--website", "w", "--preset", "auto"])
+        self.assertEqual((args.model, args.seconds, args.call_seconds, args.tool_budget, args.num_ctx),
+                         ("qwen3-coder:30b", 600, 300, 16, 16384))
+        self.assertTrue(args.unattended and args.test_guidance and args.read_imports and args.text_edits)
+        self.assertEqual(args.retries, 1)
+        normal = coding_task.parse_args(["run", "--website", "w", "--preset", "normal"])
+        self.assertFalse(normal.unattended)
