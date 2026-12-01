@@ -4,7 +4,7 @@ from time import monotonic
 from typing import Protocol
 from uuid import uuid4
 
-from .coding_tools import CODING_TOOLS
+from .coding_tools import CODING_TOOLS, EDIT_TOOL
 from .commands import first_error
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 
@@ -96,6 +96,8 @@ def run(
     free_rejected_repeats: bool = False,
     workspace=None,
     run_tests: Callable[[], object] | None = None,
+    allow_text_edits: bool = False,
+    check_on_write: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -197,10 +199,15 @@ def run(
         raise ValueError("Coding tasks need both a working copy and a test runner.")
     if workspace is not None:
         tools.extend(CODING_TOOLS)
+        if allow_text_edits:
+            tools.append(EDIT_TOOL)
         messages[0]["content"] += (
             " You can read these files with read_file: " + ", ".join(workspace.readable + workspace.writable)
             + ". You can write only these with write_file: " + ", ".join(workspace.writable)
             + ". run_tests runs the task's tests. Run it after your last write, before answering."
+            + (" Use replace_text for small fixes instead of rewriting the whole file." if allow_text_edits else "")
+            + (" Every write is followed by an automatic test run, and its result is in the reply."
+               if check_on_write else "")
         )
     coding_writes = 0
     tested_since_write = False
@@ -396,18 +403,32 @@ def run(
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
-                if name in ("read_file", "write_file", "run_tests") and workspace is not None:
+                coding_names = ("read_file", "write_file", "run_tests") + (("replace_text",) if allow_text_edits else ())
+                if name in coding_names and workspace is not None:
                     try:
                         if name == "read_file":
                             result = workspace.read(args)
                             source_range = {"path": args["path"]}
-                        elif name == "write_file":
-                            written = workspace.write(args)
+                        elif name in ("write_file", "replace_text"):
+                            written = workspace.write(args) if name == "write_file" else workspace.replace(args)
                             coding_writes += 1
                             tested_since_write = False
                             source_range = {"path": written["path"], "written_bytes": written["bytes"],
                                             "written_lines": written["lines"]}
-                            result = f"Wrote {written['path']}: {written['lines']} lines."
+                            result = f"{'Wrote' if name == 'write_file' else 'Edited'} {written['path']}: {written['lines']} lines."
+                            if check_on_write:
+                                # Automatic check: the task's fixed test command, run by the harness.
+                                check = run_tests()
+                                tested_since_write = True
+                                last_tests_passed = (not check.timed_out and check.exit_code == 0
+                                                     and check.counts.get("numTotalTests", 0) > 0)
+                                last_test_error = first_error(check.output) if not last_tests_passed else ""
+                                source_range.update({"check_exit_code": check.exit_code,
+                                                     "check_passed": last_tests_passed})
+                                result += (f" Automatic test run: {'passed' if last_tests_passed else 'failed'}, "
+                                           f"{check.counts.get('numPassedTests', 0)} of "
+                                           f"{check.counts.get('numTotalTests', 0)} tests passed."
+                                           + (f" First error: {last_test_error}" if last_test_error else ""))
                         else:
                             if args != {}:
                                 raise ValueError("invalid_arguments")
@@ -574,7 +595,7 @@ def run(
                     tool=name if name in (
                         "read_text", "list_fixtures", "finish_evidence", "search_source",
                         "read_source", "read_candidate", "claim_link", "claim_missing_link",
-                        "read_file", "write_file", "run_tests",
+                        "read_file", "write_file", "run_tests", "replace_text",
                     ) else "unknown",
                     decision=decision, status=status, bytes=len(result.encode("utf-8")), **source_range,
                     **({"reserve": True} if spend_reserve else {}),

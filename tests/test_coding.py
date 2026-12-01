@@ -110,8 +110,10 @@ class WorkspaceTests(TestCase):
                 work.read({"path": path, "start_line": 1, "line_count": 1})
         with self.assertRaises(ValueError):
             work.write({"path": "tests/new.test.js", "content": "x" * (MAX_WRITE + 1)})
-        with self.assertRaises(ValueError):
-            work.read({"path": "store.js", "start_line": 1, "line_count": 81})
+        self.assertIn("store.js:1:", work.read({"path": "store.js", "start_line": 1, "line_count": 500}))
+        for bad in (0, -1, "10"):
+            with self.assertRaises(ValueError):
+                work.read({"path": "store.js", "start_line": 1, "line_count": bad})
         self.assertEqual(work.changed_files(), ["tests/new.test.js"])
         work.delete()
 
@@ -332,3 +334,58 @@ class FirstErrorTests(TestCase):
         self.assertEqual(first_error(output),
                          "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'")
         self.assertEqual(first_error("PASS everything"), "")
+
+
+class TextEditTests(TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        owner = Owner(Path(self.temp.name))
+        base = prepare_base(owner.path, owner.commit, Path(self.temp.name) / "work", install=[FAKE_INSTALL])
+        self.copy = WorkingCopy.create(base, Path(self.temp.name) / "work", readable=("store.js",),
+                                       writable=("tests/new.test.js",))
+
+    def tearDown(self):
+        self.copy.delete()
+        self.temp.cleanup()
+
+    def test_replace_needs_one_exact_match_in_an_allowed_existing_file(self):
+        target = "tests/new.test.js"
+        with self.assertRaisesRegex(ValueError, "file_missing"):
+            self.copy.replace({"path": target, "old_text": "a", "new_text": "b"})
+        self.copy.write({"path": target, "content": "import x from '../stores/a';\nimport y from '../stores/b';\n"})
+        with self.assertRaisesRegex(ValueError, "old_text_not_unique"):
+            self.copy.replace({"path": target, "old_text": "../stores/", "new_text": "../store/"})
+        with self.assertRaisesRegex(ValueError, "old_text_not_found"):
+            self.copy.replace({"path": target, "old_text": "missing", "new_text": "x"})
+        with self.assertRaises(PermissionError):
+            self.copy.replace({"path": "store.js", "old_text": "a", "new_text": "b"})
+        with self.assertRaisesRegex(ValueError, "no_change"):
+            self.copy.replace({"path": target, "old_text": "'../stores/a'", "new_text": "'../stores/a'"})
+        with self.assertRaisesRegex(ValueError, "content_too_large"):
+            self.copy.replace({"path": target, "old_text": "'../stores/a'", "new_text": "x" * 20000})
+        result = self.copy.replace({"path": target, "old_text": "'../stores/a'", "new_text": "'../store/a'"})
+        self.assertEqual(result["lines"], 2)
+        self.assertIn("'../store/a'", (self.copy.root / target).read_text(encoding="utf-8"))
+
+    def test_edit_tool_and_automatic_check_are_opt_in(self):
+        from agent_harness.commands import CommandResult
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        checks = iter([CommandResult(1, 0.1, False, "Cannot find module '../stores/a'", {"numTotalTests": 0}, {}),
+                       CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 3, "numPassedTests": 3}, {})])
+        model = ScriptedModel(
+            Turn(calls=[call("write_file", path="tests/new.test.js", content="import a from '../stores/a';\n")]),
+            Turn(calls=[call("replace_text", path="tests/new.test.js", old_text="../stores/a", new_text="../store/a")]),
+            Turn("done"),
+        )
+        events = []
+        answer = run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: next(checks),
+                     tool_limit=4, allow_text_edits=True, check_on_write=True)
+        self.assertEqual(answer, "done")
+        self.assertIn("First error: Cannot find module '../stores/a'", model.requests[1][0][-1]["content"])
+        self.assertIn("Automatic test run: passed, 3 of 3", model.requests[2][0][-1]["content"])
+        self.assertFalse(any(e["event"] in ("coding_reminder", "failed_test_reminder") for e in events))
+        plain = ScriptedModel(Turn("x"), Turn("x"))
+        run(plain, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None, tool_limit=2)
+        self.assertNotIn("replace_text", [t["function"]["name"] for t in plain.requests[0][1]])

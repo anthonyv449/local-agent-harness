@@ -50,3 +50,17 @@ This is where the planned tuning stopped. The model can now write the test but c
 - Or record this as the model's limit on the task, as with Article viewed, and move to packaging for milestone 5.
 
 All offline tests pass. Run 1's and run 3's working copies were kept for review.
+
+## Targeted edit tool (T023)
+
+Decision: add the edit tool. `--text-edits` offers `replace_text {path, old_text, new_text}`. It changes one exact snippet in an existing writable file and is refused if the snippet is missing or appears more than once. `--check-on-write` (run the tests after every write) also exists but stays off, because a run after every write can be expensive when the model writes a lot of code at once.
+
+| Run | Change | Steps | Grade | Outcome |
+|---|---|---|---|---|
+| [6](coding-books-store-test-6.jsonl) | `--text-edits` | asked to read more than 80 lines twice; both reads were refused | Not graded past the start | `repeated_tool_failure` |
+| [7](coding-books-store-test-7.jsonl) | reads capped at 80 lines instead of refused | read the example, wrote 61 lines, tests failed to load, next reply passed the 1024-token cap | Failed on the real store | `generation_limit`, 60.3 s |
+| [8](coding-books-store-test-8.jsonl) | `--generation-cap 2048` | same start; one `replace_text` of 1,209 generated tokens left the file at 1,655 bytes with the same import; reran, reminder, read its own file twice, answered | Failed on the real store | Answer, 189.5 s |
+
+- **Read limit.** A read longer than 80 lines now returns the first 80 with a note to continue from line 81. Refusing it ended run 6 before any work.
+- **The model used the edit tool as a rewrite.** In run 8 the edit took 1,209 generated tokens, about twice the size of the file, and left the file the same size with the same import. That fits passing the whole file as both `old_text` and `new_text` (traces do not store content), so the edit cost more than a rewrite and changed nothing. Run 7 likely tried the same thing and ran out of generation tokens. `replace_text` now refuses an edit whose old and new text are the same (`no_change`), so a no-op costs a refusal instead of a silent success.
+- **It still never read the store.** The reminder named `Cannot find module '../stores/useBookStore'` and the readable list includes `remotes/books/store/useBookStore.js`, but the model read only its own test. Its answer asked the operator to check where the store is.

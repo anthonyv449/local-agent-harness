@@ -137,14 +137,19 @@ class WorkingCopy:
         if not isinstance(args, dict) or set(args) != {"path", "start_line", "line_count"}:
             raise ValueError("invalid_arguments")
         start, count = args["start_line"], args["line_count"]
-        if type(start) is not int or type(count) is not int or start < 1 or not 1 <= count <= MAX_READ_LINES:
+        if type(start) is not int or type(count) is not int or start < 1 or count < 1:
             raise ValueError("invalid_line_range")
+        # Reading is harmless, so an oversized request is capped rather than refused.
+        capped = count > MAX_READ_LINES
+        count = min(count, MAX_READ_LINES)
         target = self._resolve(args["path"], self.readable + self.writable)
         if not target.is_file():
             return "File does not exist yet."
         lines = target.read_text(encoding="utf-8-sig").splitlines()[start - 1:start - 1 + count]
-        return "\n".join(f"{args['path']}:{n}: {line[:240]}" for n, line in enumerate(lines, start)) \
+        text = "\n".join(f"{args['path']}:{n}: {line[:240]}" for n, line in enumerate(lines, start)) \
             or "No lines in range."
+        return text + (f"\n(Limited to {MAX_READ_LINES} lines. Read from line {start + count} for more.)"
+                       if capped and len(lines) == count else "")
 
     def write(self, args: object) -> dict:
         if not isinstance(args, dict) or set(args) != {"path", "content"} or not isinstance(args["content"], str):
@@ -158,6 +163,28 @@ class WorkingCopy:
             raise PermissionError("path_not_allowed")
         target.write_bytes(data)
         return {"path": args["path"], "bytes": len(data), "lines": len(args["content"].splitlines())}
+
+    def replace(self, args: object) -> dict:
+        """Replace one exact snippet in an existing writable file. The snippet must occur once."""
+        if (not isinstance(args, dict) or set(args) != {"path", "old_text", "new_text"}
+                or not isinstance(args["old_text"], str) or not isinstance(args["new_text"], str)
+                or not args["old_text"]):
+            raise ValueError("invalid_arguments")
+        if args["old_text"] == args["new_text"]:
+            raise ValueError("no_change")
+        target = self._resolve(args["path"], self.writable)
+        if not target.is_file():
+            raise ValueError("file_missing")
+        text = target.read_text(encoding="utf-8")
+        count = text.count(args["old_text"])
+        if count != 1:
+            raise ValueError("old_text_not_found" if count == 0 else "old_text_not_unique")
+        updated = text.replace(args["old_text"], args["new_text"], 1)
+        data = updated.encode("utf-8")
+        if len(data) > MAX_WRITE:
+            raise ValueError("content_too_large")
+        target.write_bytes(data)
+        return {"path": args["path"], "bytes": len(data), "lines": len(updated.splitlines())}
 
     def changed_files(self) -> list[str]:
         """Files that differ from the base, ignoring the linked node_modules."""
