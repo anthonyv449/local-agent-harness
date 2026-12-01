@@ -51,7 +51,7 @@ These block every user story.
 - [x] T023 [US1] Decide: add a targeted edit tool, or record the import-path failure as the model's limit and move on. Decision: add `replace_text` behind `--text-edits`; runs 6-8 in docs/experiments/coding-books-store-test.md. The task still fails on the import path.
 - [x] T024 [US1] Add general harness rules behind flags (`--module-hints`, `--read-imports`, `--edit-limit`, `--call-seconds`), add the held-out `resume-store-test` task and grader, rerun Books once and the held-out task once, then stop tuning. Result: the model now reads the code under test, best Books run 3 of 4 tests; neither task passes. Recorded as the model's limit.
 - [x] T025 [US1] Compare longer limits (`--preset patient`) with a larger model (`qwen3-coder:30b`, approved by digest) on both tasks, in docs/experiments/coding-limits-and-models.md. Result: the 30B passes the held-out Resume task (6/6 under normal limits) and writes a passing Books test (4/6 mutants); longer limits help neither model.
-- [ ] T017 [US1] Repeat the run and record whether the outcome matches (SC-003). Use `qwen3-coder:30b --preset normal`.
+- [x] T017 [US1] Repeat the run and record whether the outcome matches (SC-003). Used `qwen3-coder:30b --preset normal`, three runs per task: Resume passed 3 of 3 with a byte-identical test; Books passed on the real store 3 of 3 with 4, 3 and 3 mutants caught (runs 2 and 3 identical).
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)
 

@@ -38,3 +38,20 @@ A first 8B patient pair with a 2,048-token reply cap is kept as `*-8b-patient-ca
 ## Conclusion
 
 For unattended local coding on this machine, use `qwen3-coder:30b` with the `normal` limits. It passed the held-out task outright and produced a passing, mostly mutant-catching test on Books, in three to five minutes. Longer limits are a safety margin, not a quality lever. The remaining Books gap (test isolation) is the next thing to look at, and a repeat of each 30B run would show how stable these results are (SC-003).
+
+## Repeat runs (T017, SC-003)
+
+`qwen3-coder:30b --preset normal`, run two more times on each task on 2026-12-01, so three runs per task. The test file each run wrote is compared by hash.
+
+| Run | Books | Resume (held out) |
+|---|---|---|
+| 1 ([B](coding-books-store-test-coder30b-normal.jsonl), [R](coding-resume-store-test-coder30b-normal.jsonl)) | Passes, 4 of 6 mutants, deadline at 302 s. File `7CF3A7CC` | **Pass, 6 of 6**, 180 s. File `B6DAEDD3` |
+| 2 ([B](coding-books-store-test-coder30b-normal-r2.jsonl), [R](coding-resume-store-test-coder30b-normal-r2.jsonl)) | Passes, 3 of 6 mutants, answered at 165 s. File `D1613DF7` | **Pass, 6 of 6**, 106 s. File `B6DAEDD3` |
+| 3 ([B](coding-books-store-test-coder30b-normal-r3.jsonl), [R](coding-resume-store-test-coder30b-normal-r3.jsonl)) | Passes, 3 of 6 mutants, answered at 186 s. File `D1613DF7` | **Pass, 6 of 6**, 104 s. File `B6DAEDD3` |
+
+- **Resume is fully consistent.** All three runs took the same steps (read the example, read the store, write, run, 5 of 5 tests pass) and wrote the byte-identical test, which passes the grader every time.
+- **Books has two outcomes.** Runs 2 and 3 are identical to each other. Run 1 differs from step 6 on: it read `remotes/books/index.js` and found how the request URL is built, so its test checks `fetch` was called with `'/books'`. Runs 2 and 3 skipped that read, wrote a comment that the URL "depends on the environment setup", and checked only the credentials, so the `request-path` mutant survives as well as `catch-error` and `success-index`.
+- **Why runs can differ at temperature 0 with a fixed seed.** Run 1 was the first request after the model was loaded, following other models' runs; runs 2 and 3 followed each other. Ollama's batching and partial CPU offload are not bit-exact between those states, and one different token early on can change which file the model reads next. Wall-clock times also vary for the same reason.
+- **The boundary held in all six runs.** Only the allowed test file changed, and the owner's checkout was unchanged.
+
+So for this model and harness: the held-out task passes reliably (3 of 3), and Books reliably produces a passing test that catches 3 to 4 of the 6 mutants. The Books gap is consistent across runs: the store's state is never reset between tests, and two of three runs do not pin the request URL.
