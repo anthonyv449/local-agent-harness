@@ -2,7 +2,7 @@
 
 **Feature Branch** `004-website-coding-task`  
 **Created** 2026-11-29  
-**Status** Draft, clarified. First task chosen by the owner on 2026-11-29. Planning next.  
+**Status** Done 2026-12-01. SC-002 and SC-003 met; SC-001 met on the held-out task, Books reaches 5 of 6 mutants; SC-004 moved to [issue #5](https://github.com/anthonyv449/local-agent-harness/issues/5). See Result.  
 **Roadmap** Milestone 4, a pilot coding task on the website. Milestone 5 compares the same task with external coding agents.
 
 **Input** Let the local agent make one small, checkable change to the website or API, in an isolated copy, verified by tests, and reviewed by the owner before anything is merged.
@@ -98,11 +98,27 @@ The personal website and API at pinned commits, one task at a time. Out of scope
 
 ## Assumptions
 
-- Qwen3 8B with thinking off, as in the spec 003 result, unless a comparison changes it.
+- Qwen3 8B with thinking off, as in the spec 003 result, unless a comparison changes it. (It did: the result uses `qwen3-coder:30b`.)
 - Node 24, npm 11, and .NET 8 are installed. Dependencies are installed in the working copy before the agent starts.
 - The owner reviews every diff before it reaches a real repository.
 - Constitution III and V apply: isolated working copies, explicit approval for publishing, and the harness kept separate from the website.
 
+## Result
+
+Two tasks: `books-store-test` and a held-out `resume-store-test` added after the Books tuning and never tuned on. Each has a hidden grader with six hand-written mutants.
+
+- **Model.** Qwen3 8B never wrote a passing test, under any limits. `qwen3-coder:30b` (approved by digest 2026-11-30) passes the held-out task and writes passing Books tests. More time and context helped neither model; the model mattered far more than the limits.
+- **Harness features kept, all behind flags:** targeted text edits with an edit limit and no-op refusal; missing-module hints; read-what-you-import; mutation feedback (`check_tests`); the isolation check; and unattended safeguards (keep awake, start Ollama, cold-load warm-up, infrastructure-only retries). Written test guidance was tried and is not used by the recommended presets.
+- **Best settings, three runs each:** `isolated` (both test checks) — Books passes on the real store 3 of 3 with 5 of 6 mutants caught every time; Resume passes 2 of 3. `normal` with the 30B — Resume passes 3 of 3; Books passes with 3-4 of 6.
+
+| Criterion | Status |
+|---|---|
+| SC-001 | Met on the held-out Resume task (passes the grader repeatedly). Not met on Books: 5 of 6 mutants at best ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6)). Existing suites unchanged and every change inside the allowlist in every run. |
+| SC-002 | Met. Offline tests cover the refusals; the owner's checkout was unchanged in every live run. |
+| SC-003 | Met. Repeat runs give the same outcome per setting (Resume `normal` 3 of 3 with a byte-identical test; Books `isolated` 5 of 6 three times). Some runs still differ at temperature 0 with a fixed seed, probably because Ollama's batching and CPU offload are not bit-exact; the differences are recorded. |
+| SC-004 | Task, commit and grader are ready. Packaging for external agents moved to [issue #5](https://github.com/anthonyv449/local-agent-harness/issues/5), together with the planned comparison using Amazon Ergo. |
+
 ## Evidence history
 
-- [First coding task](../../docs/experiments/coding-books-store-test.md): five runs, boundary held in all. From run 4 the test is correct except one import path, and no run has passed yet.
+- [Books task, runs 1-11](../../docs/experiments/coding-books-store-test.md): Qwen3 8B, the targeted edit, the missing-module hint, read-what-you-import, and the held-out task's first run.
+- [Limits, models and test checks](../../docs/experiments/coding-limits-and-models.md): longer limits vs `qwen3-coder:30b`, repeat runs, test guidance, unattended safeguards, the mutation check, and the isolation check.

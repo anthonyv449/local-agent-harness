@@ -59,13 +59,13 @@ These block every user story.
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)
 
-- [ ] T018 [P] [US3] Record task id, commit, allowlists, budgets, model settings, and grader version in each trace.
-- [ ] T019 [US3] Package the task text, readable files, and grader so an external agent can take the same task for milestone 5.
+- [x] T018 [P] [US3] Record task id, commit, allowlists, budgets, model settings, and grader version in each trace. Every run's `pilot` event records them, plus model digest, preset, every harness flag and the attempt number.
+- [ ] T019 [US3] Package the task text, readable files, and grader so an external agent can take the same task for milestone 5. **Moved** to [issue #5](https://github.com/anthonyv449/local-agent-harness/issues/5) when spec 004 closed, with the planned Ergo comparison.
 
 ## Phase 6 — Polish
 
-- [ ] T020 Document the coding task in README.md.
-- [ ] T021 Link each experiment note from spec.md and update the spec status and ROADMAP.md when SC-001 to SC-004 are met.
+- [x] T020 Document the coding task in README.md.
+- [x] T021 Link each experiment note from spec.md and update the spec status and ROADMAP.md when SC-001 to SC-004 are met. Closed 2026-12-01 with the status of each criterion recorded in spec.md.
 
 ## Dependencies
 

@@ -79,12 +79,35 @@ python benchmarks/website_read_only.py --frontend <website checkout> --api <api 
 
 Tasks are `books`, `article`, `writings-list`, `article-viewed`, and `no-backend`. See [benchmark options](docs/benchmark-options.md) for every option, including archived ones. Options given after the preset override it, for example `--seconds 120`. The [held-out checkpoint](docs/experiments/website-trace-checkpoint.md) records what this configuration passes and where it fails.
 
-## Coding tasks (spec 004, in progress)
+## Coding tasks (spec 004)
 
-Coding tasks run in harness-owned working copies under `~/.local-agent-harness/work` (override with `LAH_WORK_ROOT`), never in your checkouts. A base copy is cloned once per pinned commit and gets `npm ci`. Each run copies its tracked files and links `node_modules` to the base. The agent may write only the task's allowlisted files and run only the task's fixed Jest command, which loads a network guard. Run the Jest integration test with:
+The agent writes and runs tests on the personal website in a harness-owned working copy under `~/.local-agent-harness/work` (override with `LAH_WORK_ROOT`), never in your checkouts. A base copy is cloned once per pinned commit and gets `npm ci` plus the ui-kit build. Each run copies its tracked files and links `node_modules` to the base. The agent may read only the task's readable files, write only its allowlisted test file, and run only the task's fixed Jest command, which loads a network guard. Your checkout is compared before and after every run. Nothing is committed or pushed.
+
+Prepare the base copy once, then run a task:
 
 ```powershell
-$env:PYTHONPATH = 'src'; $env:LAH_WEBSITE = '<website checkout>'
-python -m unittest discover -s tests
+$env:PYTHONPATH = 'src;benchmarks'
+python benchmarks/coding_task.py prepare --website <website checkout> --task books-store-test
+python benchmarks/coding_task.py run --website <website checkout> --task books-store-test --preset isolated --keep --trace-out run.jsonl
 ```
 
+Tasks are `books-store-test` and the held-out `resume-store-test`. A hidden grader checks that the agent's test passes on the real store, leaves the other suites as they were, and fails on six hand-written mutants of the store. The diff and the agent's answer print for review.
+
+Presets (all can be overridden by later options):
+
+| Preset | Model | What it adds |
+|---|---|---|
+| `normal` | qwen3:8b (pass `--model qwen3-coder:30b`) | Text edits, missing-module hints, read-what-you-import, edit limit; 300 s run |
+| `isolated` | qwen3-coder:30b | `normal` rules + mutation check (`check_tests`) + isolation check + unattended safeguards; 600 s run, 300 s per reply |
+| `auto`, `checked`, `patient` | | Earlier experiments, kept for comparison |
+
+Result with qwen3-coder:30b, three runs each: `isolated` writes the strongest tests (Books passes with 5 of 6 mutants caught every time; the held-out Resume task passes 2 of 3), and `normal` is the most reliable on the simpler held-out task (3 of 3). See [the comparison](docs/experiments/coding-limits-and-models.md) and [how it got there](docs/experiments/coding-books-store-test.md).
+
+`--unattended` keeps the PC awake for the run, starts Ollama if it is down, allows a cold model load, and retries only infrastructure failures. `benchmarks/run_matrix.ps1` runs several in a row, `benchmarks/matrix_status.ps1` shows progress, and `benchmarks/mutation_probe.py` runs either test check on a test file by hand.
+
+The Jest integration tests run when `LAH_WEBSITE` is set:
+
+```powershell
+$env:PYTHONPATH = 'src;benchmarks'; $env:LAH_WEBSITE = '<website checkout>'
+python -m unittest discover -s tests
+```
