@@ -33,4 +33,20 @@ TASKS = {
         writable=("remotes/books/tests/useBookStore.test.js",),
         test_paths=("remotes/books/tests",),
     ),
+    # Held out: written after the Books runs, shaped like the Books task, and never used for tuning.
+    "resume-store-test": CodingTask(
+        "resume-store-test", WEBSITE_COMMIT,
+        "Add a Jest test file for the Resume store at remotes/resume/tests/fetchResume.test.js covering "
+        "fetchResume: the request it sends, and what it stores for a successful response, an error status, "
+        "and a failed request, including the loading flag. Use Jest, and follow the pattern of the existing "
+        "store test remotes/home/tests/useImageStore.test.js. Mock fetch rather than calling the network. "
+        "Run the tests before answering, and answer with a short summary of what the tests check.",
+        readable=(
+            "remotes/resume/store/useResumeStore.js", "remotes/resume/index.js",
+            "remotes/home/tests/useImageStore.test.js", "jest.config.js", "jest.setup.js",
+            "ui-kit/src/hooks/useEnv.js",
+        ),
+        writable=("remotes/resume/tests/fetchResume.test.js",),
+        test_paths=("remotes/resume/tests/fetchResume.test.js",),
+    ),
 }

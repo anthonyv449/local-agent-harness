@@ -49,6 +49,7 @@ These block every user story.
 - [x] T016 [US1] Run the first live task with `--preset spec003 --keep` and record it in `docs/experiments/coding-books-store-test.md`. Three runs, none passing yet. The boundary held in all of them.
 - [x] T022 [US1] Name the example test in the task text and keep the 8192-token context, then rerun. Runs 4 and 5: a correct Jest test except one import path the model could not fix by rewriting the file.
 - [x] T023 [US1] Decide: add a targeted edit tool, or record the import-path failure as the model's limit and move on. Decision: add `replace_text` behind `--text-edits`; runs 6-8 in docs/experiments/coding-books-store-test.md. The task still fails on the import path.
+- [x] T024 [US1] Add general harness rules behind flags (`--module-hints`, `--read-imports`, `--edit-limit`, `--call-seconds`), add the held-out `resume-store-test` task and grader, rerun Books once and the held-out task once, then stop tuning. Result: the model now reads the code under test, best Books run 3 of 4 tests; neither task passes. Recorded as the model's limit.
 - [ ] T017 [US1] Repeat the run and record whether the outcome matches (SC-003).
 
 ## Phase 5 — User Story 3: compare runs and agents fairly (P2)

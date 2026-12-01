@@ -284,6 +284,22 @@ class GraderIntegrationTests(TestCase):
         self.assertFalse(empty["passed"])
         self.assertEqual(empty["mutants_caught"], [])
 
+    def test_held_out_reference_catches_every_mutant_and_an_empty_test_catches_none(self):
+        from agent_harness.workspace import default_root
+        from coding_grader import resume_store
+        task = coding_tasks.TASKS["resume-store-test"]
+        root = default_root()
+        base = root / "base" / task.commit[:12]
+        verify_base(base, task.commit)
+        reference = (Path(__file__).resolve().parents[1] / "benchmarks" / "coding_grader" / "reference"
+                     / "fetchResume.test.js").read_text(encoding="utf-8")
+        good = resume_store.grade(base, root, task, reference)
+        self.assertTrue(good["passed"], good)
+        self.assertEqual(len(good["mutants_caught"]), 6)
+        empty = resume_store.grade(base, root, task, "test('placeholder', () => {});\n")
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["mutants_caught"], [])
+
 
 class FailedTestReminderTests(TestCase):
     def test_one_reminder_after_a_failing_run(self):
@@ -329,7 +345,7 @@ class CodingPresetTests(TestCase):
 class FirstErrorTests(TestCase):
     def test_first_error_line_is_extracted_without_colour_codes(self):
         from agent_harness.commands import first_error
-        output = ("FAIL x\n  \x1b[1m● Test suite failed to run\x1b[22m\n\n"
+        output = ("FAIL x\n  \x1b[1mâ— Test suite failed to run\x1b[22m\n\n"
                   "    Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'\n")
         self.assertEqual(first_error(output),
                          "Cannot find module '../stores/useBookStore' from 'remotes/books/tests/a.test.js'")
@@ -426,3 +442,38 @@ class TextEditTests(TestCase):
             self.assertEqual(hint in reminder, enabled)
             tool = [e for e in events if e.get("tool") == "run_tests"][0]
             self.assertEqual(tool["module_hint"], enabled)
+
+    def test_imports_of_resolves_relative_imports_to_allowed_files_only(self):
+        target = "tests/new.test.js"
+        self.copy.write({"path": target, "content": (
+            "import a from '../store';\nconst b = require('../store.js');\n"
+            "import x from 'react';\nimport y from '../missing';\n")})
+        self.assertEqual(self.copy.imports_of(target), ["store.js"])
+
+    def test_edit_limit_refuses_a_snippet_covering_most_of_the_file(self):
+        target = "tests/new.test.js"
+        text = "import a from '../stores/a';\ntest('x', () => {});\n"
+        self.copy.write({"path": target, "content": text})
+        with self.assertRaisesRegex(ValueError, "edit_too_large"):
+            self.copy.replace({"path": target, "old_text": text, "new_text": text + "\n"}, max_share=0.5)
+        result = self.copy.replace({"path": target, "old_text": "'../stores/a'", "new_text": "'../store'"},
+                                   max_share=0.5)
+        self.assertEqual(result["lines"], 2)
+
+    def test_read_imports_names_unread_imports_after_a_write_and_is_opt_in(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import ScriptedModel, call
+        from agent_harness.runtime import Turn, run
+        notice = "This file imports store.js, which you have not read."
+        for enabled, read_first in ((True, False), (True, True), (False, False)):
+            turns = ([Turn(calls=[call("read_file", path="store.js", start_line=1, line_count=10)])] if read_first else []) + [
+                Turn(calls=[call("write_file", path="tests/new.test.js", content="import a from '../store';\n")]),
+                Turn("done"), Turn("done"), Turn("done")]
+            model = ScriptedModel(*turns)
+            events = []
+            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: None,
+                tool_limit=4, read_imports=enabled)
+            write_result = model.requests[2 if read_first else 1][0][-1]["content"]
+            self.assertEqual(notice in write_result, enabled and not read_first)
+            write = [e for e in events if e.get("tool") == "write_file"][0]
+            self.assertEqual(write.get("unread_imports"), (0 if read_first else 1) if enabled else None)

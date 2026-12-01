@@ -16,10 +16,10 @@ from agent_harness.workspace import (
     WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
 )
 
-from coding_grader import books_store
+from coding_grader import books_store, resume_store
 from coding_tasks import TASKS
 
-GRADERS = {"books-store-test": books_store}
+GRADERS = {"books-store-test": books_store, "resume-store-test": resume_store}
 # Model settings from the spec 003 result. The task's own budgets are set below.
 PRESETS = {
     "spec003": {"model": "qwen3:8b", "think": "off", "generation_cap": 1024, "num_ctx": 4096},
@@ -53,6 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
                              help="After a missing-module error, name the allowed files with that module's name.")
     run_command.add_argument("--call-seconds", type=float, default=60,
                              help="Longest wait for one model reply, within the run deadline.")
+    run_command.add_argument("--read-imports", action="store_true",
+                             help="After a write, name allowed files the written file imports but the agent never read.")
+    run_command.add_argument("--edit-limit", action="store_true",
+                             help="Refuse a replace_text whose old_text is more than half the file.")
     return parser
 
 
@@ -96,7 +100,8 @@ def main(argv=None) -> int:
             "test_timeout_s": args.test_timeout, "readable": list(task.readable),
             "writable": list(task.writable), "grader": GRADERS[task.id].VERSION,
             "text_edits": args.text_edits, "check_on_write": args.check_on_write,
-            "module_hints": args.module_hints, "call_seconds": args.call_seconds})
+            "module_hints": args.module_hints, "call_seconds": args.call_seconds,
+            "read_imports": args.read_imports, "edit_limit": args.edit_limit})
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
     outcome, answer = "answer", ""
     try:
@@ -104,6 +109,7 @@ def main(argv=None) -> int:
             answer = run(model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
                          workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
                          module_hints=args.module_hints, call_seconds=args.call_seconds,
+                         read_imports=args.read_imports, edit_limit=args.edit_limit,
                          run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths,
                                                     timeout=args.test_timeout))
         except RunError as error:

@@ -100,6 +100,8 @@ def run(
     check_on_write: bool = False,
     module_hints: bool = False,
     call_seconds: float = 60,
+    read_imports: bool = False,
+    edit_limit: bool = False,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -208,6 +210,7 @@ def run(
             + ". You can write only these with write_file: " + ", ".join(workspace.writable)
             + ". run_tests runs the task's tests. Run it after your last write, before answering."
             + (" Use replace_text for small fixes instead of rewriting the whole file." if allow_text_edits else "")
+            + (" replace_text is for a snippet; to change most of a file, use write_file." if allow_text_edits and edit_limit else "")
             + (" Every write is followed by an automatic test run, and its result is in the reply."
                if check_on_write else "")
         )
@@ -217,12 +220,13 @@ def run(
     last_tests_passed = None
     last_test_error = ""
     failed_test_reminder_used = False
+    coding_reads: set[str] = set()
 
     def failure_text(output: str) -> tuple[str, str]:
         """The first error line, and with --module-hints the allowed files named like a missing module."""
         error = first_error(output)
-        hint = module_hint(error, workspace.readable + workspace.writable) if module_hints else ""
-        return (error + (" " + hint if hint else "")).strip(), hint
+        note = module_hint(error, workspace.readable + workspace.writable) if module_hints else ""
+        return (error + (" " + note if note else "")).strip(), note
     if skill is not None:
         messages[0]["content"] += "\n\n" + skill[1]
     read_lines: dict[str, set[int]] = {}
@@ -417,23 +421,32 @@ def run(
                         if name == "read_file":
                             result = workspace.read(args)
                             source_range = {"path": args["path"]}
+                            coding_reads.add(args["path"])
                         elif name in ("write_file", "replace_text"):
-                            written = workspace.write(args) if name == "write_file" else workspace.replace(args)
+                            written = (workspace.write(args) if name == "write_file"
+                                       else workspace.replace(args, max_share=0.5 if edit_limit else None))
                             coding_writes += 1
                             tested_since_write = False
                             source_range = {"path": written["path"], "written_bytes": written["bytes"],
                                             "written_lines": written["lines"]}
                             result = f"{'Wrote' if name == 'write_file' else 'Edited'} {written['path']}: {written['lines']} lines."
+                            if read_imports:
+                                # Read what you import: name allowed files this file imports that were never read.
+                                unread = [f for f in workspace.imports_of(written["path"]) if f not in coding_reads]
+                                source_range["unread_imports"] = len(unread)
+                                if unread:
+                                    hint = ("This file imports " + ", ".join(unread) + ", which you have not read. "
+                                            "Read it before running the tests.")
                             if check_on_write:
                                 # Automatic check: the task's fixed test command, run by the harness.
                                 check = run_tests()
                                 tested_since_write = True
                                 last_tests_passed = (not check.timed_out and check.exit_code == 0
                                                      and check.counts.get("numTotalTests", 0) > 0)
-                                last_test_error, hint = failure_text(check.output) if not last_tests_passed else ("", "")
+                                last_test_error, module_note = failure_text(check.output) if not last_tests_passed else ("", "")
                                 source_range.update({"check_exit_code": check.exit_code,
                                                      "check_passed": last_tests_passed,
-                                                     "module_hint": bool(hint)})
+                                                     "module_hint": bool(module_note)})
                                 result += (f" Automatic test run: {'passed' if last_tests_passed else 'failed'}, "
                                            f"{check.counts.get('numPassedTests', 0)} of "
                                            f"{check.counts.get('numTotalTests', 0)} tests passed."
@@ -445,18 +458,20 @@ def run(
                             tested_since_write = True
                             last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
                                                  and outcome.counts.get("numTotalTests", 0) > 0)
-                            last_test_error, hint = failure_text(outcome.output) if not last_tests_passed else ("", "")
+                            last_test_error, module_note = failure_text(outcome.output) if not last_tests_passed else ("", "")
                             source_range = {"exit_code": outcome.exit_code, "timed_out": outcome.timed_out,
-                                            **outcome.counts, "module_hint": bool(hint)}
+                                            **outcome.counts, "module_hint": bool(module_note)}
                             result = (f"Exit code {outcome.exit_code}. Tests passed "
                                       f"{outcome.counts.get('numPassedTests', 0)} of "
                                       f"{outcome.counts.get('numTotalTests', 0)}.\n"
-                                      + (f"{hint}\n" if hint else "") + outcome.output)
+                                      + (f"{module_note}\n" if module_note else "") + outcome.output)
                         status, decision = "ok", "allowed"
                     except PermissionError as error:
                         status = str(error) or "path_not_allowed"
                     except ValueError as error:
                         status = str(error) or "invalid_arguments"
+                        if status == "edit_too_large":
+                            hint = "old_text covers most of the file. Use write_file to rewrite it."
                 if name == "claim_missing_link" and sources is not None and sources.allow_missing_links:
                     status = "invalid_arguments"
                     try:

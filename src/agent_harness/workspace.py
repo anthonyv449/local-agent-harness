@@ -10,12 +10,17 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
+import re
 import shutil
 import subprocess
 import uuid
 
 MAX_WRITE = 16 * 1024
 MAX_READ_LINES = 80
+# Relative module specifiers in import/export-from, require() and dynamic import().
+_RELATIVE_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.{1,2}/[^'"]+)['"]""")
+_IMPORT_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json")
 
 
 def default_root() -> Path:
@@ -164,8 +169,26 @@ class WorkingCopy:
         target.write_bytes(data)
         return {"path": args["path"], "bytes": len(data), "lines": len(args["content"].splitlines())}
 
-    def replace(self, args: object) -> dict:
-        """Replace one exact snippet in an existing writable file. The snippet must occur once."""
+    def imports_of(self, path: str) -> list[str]:
+        """Allowed files that a file's relative imports resolve to, in import order."""
+        target = self._resolve(path, self.readable + self.writable)
+        text = target.read_text(encoding="utf-8") if target.is_file() else ""
+        allowed = set(self.readable + self.writable)
+        folder = posixpath.dirname(path)
+        found: list[str] = []
+        for spec in _RELATIVE_IMPORT.findall(text):
+            base = posixpath.normpath(posixpath.join(folder, spec))
+            candidates = [base] + [base + suffix for suffix in _IMPORT_SUFFIXES] + [
+                base + "/index" + suffix for suffix in _IMPORT_SUFFIXES]
+            match = next((c for c in candidates if c in allowed), None)
+            if match and match != path and match not in found:
+                found.append(match)
+        return found
+
+    def replace(self, args: object, *, max_share: float | None = None) -> dict:
+        """Replace one exact snippet in an existing writable file. The snippet must occur once.
+
+        With max_share, a snippet longer than that share of the file is refused as edit_too_large."""
         if (not isinstance(args, dict) or set(args) != {"path", "old_text", "new_text"}
                 or not isinstance(args["old_text"], str) or not isinstance(args["new_text"], str)
                 or not args["old_text"]):
@@ -179,6 +202,8 @@ class WorkingCopy:
         count = text.count(args["old_text"])
         if count != 1:
             raise ValueError("old_text_not_found" if count == 0 else "old_text_not_unique")
+        if max_share is not None and len(args["old_text"]) > max_share * len(text):
+            raise ValueError("edit_too_large")
         updated = text.replace(args["old_text"], args["new_text"], 1)
         data = updated.encode("utf-8")
         if len(data) > MAX_WRITE:

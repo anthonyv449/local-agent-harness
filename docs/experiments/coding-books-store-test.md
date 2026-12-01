@@ -80,3 +80,30 @@ Two more recorded flags, both off by default:
 - **The hint fixed the import.** Both runs went from `../stores/` to `../store/` in one edit, and the suite loaded for the first time.
 - **The remaining failures come from guessing the store's behavior.** The tests expect `error` to hold a message like `'Internal Server Error'` and the 204 case to empty `books`. The store sets `error: true` and `empty: true`. The model never read `remotes/books/store/useBookStore.js` in any run since run 5.
 - **The edit tool is used as a whole-file replace.** Each `replace_text` took 1,200-1,300 generated tokens, about twice the file. In run 10 the model resent the file unchanged twice and the run stopped on the repeated refusal.
+
+## Two general rules, then the held-out task (final tuning round)
+
+The two rules apply to any repository and say nothing about stores. Both are recorded flags, off by default:
+
+- `--read-imports`: after a write, the harness resolves the written file's relative imports against the allowed files. If one was never read, the write result says "This file imports X, which you have not read. Read it before running the tests." The write event records `unread_imports`.
+- `--edit-limit`: `replace_text` refuses an `old_text` longer than half the file (`edit_too_large`) and says to use `write_file`.
+
+Also fixed: in runs 9 and 10 the missing-module hint appeared twice in the run_tests result, because it shared a variable with the harness's own tool hints.
+
+The held-out task, `resume-store-test`, was written after these rules and has the same shape as Books: a Jest test for `fetchResume` in `remotes/resume/store/useResumeStore.js`, the same example test, and six hidden mutants (`benchmarks/coding_grader/resume_store.py`). An operator reference test catches all six and an empty test catches none. It was run once, with no changes after.
+
+Both runs used `--preset spec004 --generation-cap 2048 --text-edits --module-hints --call-seconds 120 --read-imports --edit-limit`.
+
+| Run | Steps | Grade | Outcome |
+|---|---|---|---|
+| [Books 11](coding-books-store-test-11.jsonl) | wrote 61 lines; missing-module hint; whole-file edit refused, so it rewrote with `../store/`; the write named the unread store; **read the store**; rewrote; 3 of 4 tests passed; a no-op edit, another rewrite, then out of time | Failed on the real store | `model_timeout` at the 300 s deadline |
+| [Resume 1 (held out)](coding-resume-store-test-1.jsonl) | wrote 88 lines with the right import path; the write named the unread store; read the store; tests ran, 0 of 4 passed; two no-op edits | Failed on the real store | `repeated_tool_failure`, 74.7 s |
+
+- **Read-what-you-import changed behavior on both tasks.** For the first time since run 5 the model read the code under test, on Books and on the held-out task.
+- **On Books it nearly worked.** 3 of 4 tests passed, the best result so far, before the deadline. The prompt was about 7,800 tokens of an 8,192 context by then.
+- **On the held-out task, reading was not enough.** The test calls `fetchResume()` as a bare function and expects a `resume` object with name, title and skills. The store has `resumeMarkdown`, and `fetchResume` is reached through `getState()`. After reading the store the model ran the tests unchanged, then sent two no-op edits.
+- **Edit limit.** It turned one whole-file edit into a `write_file` rewrite on Books. The no-op edits were refused by the earlier `no_change` rule.
+
+## Conclusion
+
+Tuning stops here, as agreed. The general rules (missing-module hint, read what you import, edit limit, no-op refusal) are kept as harness features behind flags. They move the model from "never reads the code" to "reads it", but Qwen3 8B on this hardware does not turn what it reads into a passing test within the budgets, on either task. That is recorded as the model's limit for spec 004, like Article viewed in spec 003. The boundary held in all 12 runs: only the allowed test file changed, and the owner's checkout was unchanged.
