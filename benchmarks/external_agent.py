@@ -120,13 +120,25 @@ def grade(args) -> int:
     copy = WorkingCopy(copy_root, base, task.readable, task.writable)
     changed = copy.changed_files()
     target = copy.root / task.writable[0]
-    content = target.read_text(encoding="utf-8") if target.is_file() else None
+    content, encoding_ok = None, True
+    if target.is_file():
+        try:
+            content = target.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            # e.g. written with a PowerShell redirect as UTF-16. Jest reads it as source and fails to parse
+            # it, so the file is scored as written: a test that does not run.
+            encoding_ok = False
     try:
         verify_base(base, task.commit)
         base_unchanged = True
     except ValueError:
         base_unchanged = False  # e.g. the agent installed packages through the linked node_modules
-    result = GRADERS[task.id].grade(base, root, task, content)
+    if encoding_ok:
+        result = GRADERS[task.id].grade(base, root, task, content)
+    else:
+        result = {"grader": GRADERS[task.id].VERSION, "test_written": True, "passes_on_real_store": False,
+                  "existing_tests_unchanged": True, "mutants_caught": [], "mutant_count": 6, "passed": False,
+                  "test_file_encoding": "not_utf8"}
     owner_unchanged = owner_snapshot(args.website) == record["owner_before"]
     result.update({"event": "grade", "agent": args.agent, "model": args.model, "task": task.id,
                    "outcome": args.outcome, "elapsed_s": args.elapsed, "changed_files": changed,
