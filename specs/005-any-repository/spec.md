@@ -1,8 +1,8 @@
 # Feature Specification — Coding tasks on any repository
 
 **Feature Branch** `005-any-repository`  
-**Created** 2026-12-23  
-**Status** Draft, awaiting owner review. Eight open questions, each with a recommended answer. The requirements are written as if the recommendations are accepted.  
+**Created** 2026-12-22  
+**Status** Ready for planning. The owner accepted all eight recommended answers on 2026-12-22. See Decisions.  
 **Roadmap** Finishes the milestone 4 coding pilot by making it general. The milestone 5 comparison with external agents can then use tasks from more than one repository.
 
 **Input** Run the harness on any local Git repository with one command. The operator describes the task in a file instead of editing Python, and every spec 004 boundary still holds.
@@ -223,15 +223,15 @@ python -m agent_harness.coding run --repo <checkout> --task <task file> --preset
 
 SC-002 measures whether the harness works on a new repository, not whether the model solves the task. A `failed` outcome with a sound run still meets it.
 
-## Open questions
+## Decisions
 
-Questions 1 to 3 change what gets built the most.
+Accepted by the owner on 2026-12-22. Decisions 1 to 3 shape the build the most.
 
-| # | Question | Recommended answer | Why, and what it costs |
+| # | Question | Decision | Why, and what it costs |
 |---|---|---|---|
 | 1 | What happens when the harness cannot block a test tool's network? | Refuse by default. Allow it only when the task file says `network = "unguarded"`. | Tests run code the agent wrote. Jest has a guard and `dotnet test` does not. Blocking every tool needs containers or administrator firewall rules, which is a feature of its own. |
 | 2 | What counts as a pass when there is no hidden grader? | Report `unverified`, and keep `passed` for tasks with an acceptance check. | It keeps results honest. The cost is that quick tasks never show `passed`. |
-| 3 | Which second repository proves this works? | `personal-website-api`, with a task to add xUnit tests for `SearchBooksLogic`. | It uses another language and test tool, and it is already in this project. It needs question 1's opt-in. |
+| 3 | Which second repository proves this works? | `personal-website-api`, with a task to add xUnit tests for `SearchBooksLogic`. | It uses another language and test tool, and it is already in this project. It needs decision 1's opt-in. |
 | 4 | Which test tools come first? | Jest, plus a general command that writes a JUnit XML or TRX report. | Reports show whether any tests ran, which an exit code does not. Tools with neither report must wait. |
 | 5 | Where do task files live? | In this repository under `tasks/`, or any path outside the target repository. | It keeps the harness separate from its targets, as the constitution requires. Task files for private repositories can stay outside Git. |
 | 6 | Must a task file name a commit? | No, but `prepare` always records one. Benchmark tasks must name it. | Everyday use stays easy and comparisons stay pinned. |
@@ -249,7 +249,7 @@ Out of scope: cloud models, cloning from a URL, operating-system sandboxing, new
 - The operator trusts the repository enough to run its install and test commands by hand. The harness limits the agent. It does not make a hostile repository safe to run.
 - The Jest guard is not operating-system isolation, as spec 004 recorded. Agent-written tests run with the operator's file access, so the checkout comparison detects a change there but does not prevent one.
 - `qwen3-coder:30b` with the `isolated` preset stays the starting point. Its results come from Jest tasks and may not carry over to other languages.
-- Restored .NET packages can be reused in a fresh copy without the network. This is untested and should be the first thing planning checks, because question 3 depends on it.
+- Restored .NET packages can be reused in a fresh copy without the network. This is untested and should be the first thing planning checks, because decision 3 depends on it.
 - The `harness-comparison` branch and the fix for [issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6) land separately. Implementation starts from `main` after them and keeps `TASKS` importable from `coding_tasks.py`, which the comparison tools use.
 - No constitution change is needed. Principle III applies as written: operator-approved inputs, isolated copies, local inference, and explicit approval to publish.
 
