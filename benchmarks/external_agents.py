@@ -47,6 +47,8 @@ def codex_command(task, model: str, home: Path, copy: Path) -> tuple[list[str], 
     # `ollama launch codex` writes an empty base_instructions, which replaces Codex's own system prompt
     # with nothing. Use Codex's real instructions instead: the instruction template of Codex's top model in
     # its cached model list (~/.codex/models_cache.json, written by Codex itself).
+    # No apply_patch_tool_type: Codex's only value, "freeform", declares a custom tool, but the local model
+    # answers with an ordinary function call, which Codex drops with no explanation the model can use.
     catalog = {"models": [{
         **codex_instructions(),
         "context_window": 65536, "default_reasoning_level": None,
@@ -54,8 +56,7 @@ def codex_command(task, model: str, home: Path, copy: Path) -> tuple[list[str], 
         "input_modalities": ["text"], "priority": 0, "shell_type": "default", "slug": model,
         "support_verbosity": True, "supported_in_api": True, "supported_reasoning_levels": [],
         "supports_parallel_tool_calls": False, "supports_reasoning_summaries": False,
-        "truncation_policy": {"limit": 10000, "mode": "bytes"}, "visibility": "list",
-        "apply_patch_tool_type": "freeform"}]}
+        "truncation_policy": {"limit": 10000, "mode": "bytes"}, "visibility": "list"}]}
     (home / "model.json").write_text(json.dumps(catalog, indent=2), encoding="utf-8")
     (home / "config.toml").write_text(
         f'model = {json.dumps(model)}\nmodel_provider = "ollama-launch"\n'

@@ -105,6 +105,10 @@ Result with qwen3-coder:30b, three runs each: `isolated` writes the strongest te
 
 `--unattended` keeps the PC awake for the run, starts Ollama if it is down, allows a cold model load, and retries only infrastructure failures. `benchmarks/run_matrix.ps1` runs several in a row, `benchmarks/matrix_status.ps1` shows progress, and `benchmarks/mutation_probe.py` runs either test check on a test file by hand.
 
+### Compare with Claude Code and Codex
+
+`benchmarks/external_agent.py run` gives the same task to Claude Code or Codex on the local Ollama model and grades the result with the same hidden grader. `benchmarks/external_queue.ps1` runs several in a row. See [the harness comparison](docs/experiments/harness-comparison.md) for results and setup. Its Codex scores are not comparable until Codex is rerun with the fixed setup; the note lists the steps.
+
 The Jest integration tests run when `LAH_WEBSITE` is set:
 
 ```powershell

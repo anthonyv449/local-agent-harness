@@ -26,14 +26,27 @@ from coding_tasks import TASKS
 GRADERS = {"books-store-test": books_store, "resume-store-test": resume_store}
 
 
-def prompt_for(task) -> str:
-    """The task text plus the same facts this harness's system message gives its own agent."""
+def prompt_for(task, agent: str | None = None, *, windows: bool = os.name == "nt") -> str:
+    """The task text plus the same facts this harness's system message gives its own agent.
+
+    Only Codex's prompt differs, for two limits of its environment. Its Windows sandbox blocks the
+    processes Jest starts for its workers, and it writes files through Windows PowerShell, whose `>`
+    saves UTF-16. Claude Code has neither limit, so its prompt stays the one its runs were scored on.
+    """
     tests = " ".join(task.test_paths)
+    jest = "npx jest"
+    shell_note = ""
+    if agent == "codex":
+        jest += " --runInBand"
+        if windows:
+            shell_note = ("The shell is Windows PowerShell. Its > and Out-File save UTF-16, which Jest cannot "
+                          "read, so save files with Set-Content -Encoding utf8.\n")
     return (
         f"{task.text}\n\n"
         f"Files relevant to the task: {', '.join(task.readable)}.\n"
         f"You may change only: {', '.join(task.writable)}.\n"
-        f"Run the tests with: npx jest {tests}\n"
+        f"Run the tests with: {jest} {tests}\n"
+        f"{shell_note}"
         "Do not install packages, change dependency files, or use the network."
     )
 
@@ -44,7 +57,7 @@ def _export(args) -> dict:
     base = root / "base" / task.commit[:12]
     verify_base(base, task.commit)
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
-    prompt = prompt_for(task)
+    prompt = prompt_for(task, args.agent)
     task_file = copy.root.parent / "TASK.md"  # beside the copy, not inside it
     task_file.write_text(prompt + "\n", encoding="utf-8")
     record = {"task": task.id, "commit": task.commit, "grader": GRADERS[task.id].VERSION,
@@ -59,7 +72,7 @@ def export(args) -> int:
     return 0
 
 
-def _summary(agent: str, stdout: str) -> dict:
+def _summary(agent: str, stdout: str, stderr: str) -> dict:
     """Counts from the agent's own output, never its text."""
     if agent == "claude-code":
         try:
@@ -68,7 +81,9 @@ def _summary(agent: str, stdout: str) -> dict:
             return {}
         return {"turns": data.get("num_turns"), "permission_denials": len(data.get("permission_denials") or []),
                 "is_error": data.get("is_error")}
-    return {"tool_runs": stdout.count("\nexec\n")}
+    # `codex exec` prints only the final answer to stdout; its progress log, with one "exec" line per
+    # shell command, goes to stderr.
+    return {"tool_runs": stderr.count("\nexec\n")}
 
 
 def run(args) -> int:
@@ -99,7 +114,7 @@ def run(args) -> int:
     (copy.parent / "meta" / "agent.stderr.txt").write_text(stderr or "", encoding="utf-8")
     event = {"event": "agent_run", "agent": args.agent, "model": args.model, "task": task.id,
              "outcome": outcome, "elapsed_s": elapsed, "deadline_s": args.seconds,
-             **_summary(args.agent, stdout or "")}
+             **_summary(args.agent, stdout or "", stderr or "")}
     print(json.dumps(event))
     if args.trace_out:
         with args.trace_out.open("w", encoding="utf-8", newline="\n") as handle:
@@ -163,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--website", type=Path, required=True)
         command.add_argument("--work-root", type=Path, default=default_root())
     commands.choices["export"].add_argument("--task", choices=tuple(TASKS), required=True)
+    commands.choices["export"].add_argument("--agent", choices=AGENTS, help="Write the task for this agent.")
     run_command = commands.choices["run"]
     run_command.add_argument("--task", choices=tuple(TASKS), required=True)
     run_command.add_argument("--agent", choices=AGENTS, required=True)
