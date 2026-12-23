@@ -181,3 +181,31 @@ Checked before any agent run with `benchmarks/mutation_probe.py --isolation` on 
 | **isolated (mutation + isolation checks, 600 s)** | **3 of 3 / 5, 5, 5** | 2 of 3 |
 
 `isolated` writes the strongest tests (Books 5 of 6 every time, Resume tests that catch all 6 mutants when they pass); `normal` is the most reliable on the simpler held-out task. Neither fully passes Books.
+
+## Why the agent's check said 12 of 12 (issue #6, 2026-12-23)
+
+The two checks asked different questions about `set({ books: data, currentIndex: 0 })`. The agent's check changed the value to `1`, which any test that reads `currentIndex` afterwards catches. The grader removes the reset, which only a test that starts from another value catches. A test that resets `currentIndex` to 0 first passes the first question and fails the second, and the agent was told nothing was left to fix.
+
+A second fault was hidden behind the first: the rules produced 13 changes for `loadBooks`, the limit was 12, and the last one (in the `catch` block) was cut without saying so.
+
+**Changes to `check_tests`:**
+
+- A new rule leaves out one property of an object literal passed to a call, one property at a time. It works on any call, over one or several lines. It skips an object whose only property is already covered by removing the whole statement, spread entries, and properties that span lines.
+- When such a change survives, the message suggests checking whether the value was already there before the call.
+- The limit is 20 changes instead of 12. Over the limit, changes are spread across lines instead of cutting the end of the function, and the message and trace (`not_tried`) say how many were left out.
+
+**Checked with real Jest and no model** (`benchmarks/mutation_probe.py`). The Books test in the first row is the operator reference test without its `currentIndex: 2` line, which recreates the described gap; the agent's own files were not kept.
+
+| Test file | Grader | `check_tests` before | `check_tests` after |
+|---|---|---|---|
+| Books, starts at index 0 | 5 of 6 (`success-index` missed) | 12 of 12 | **15 of 16**, names `currentIndex: 0` on line 23 |
+| Books reference | 6 of 6 | 12 of 12 | 16 of 16 |
+| Resume reference (held out) | 6 of 6 | 7 of 9 | 11 of 15; all four are the `set({ loading: true, error: null })` before the request |
+
+**Not confirmed: the agent's score.** No model run has used the new check. Books stays recorded as 5 of 6 until `isolated` is repeated.
+
+**What to watch in those runs:**
+
+- **More overlap with the grader.** The rule is generic and was not given the grader's mutants, but it was added because of a known grader miss, and it now produces changes equal or close to `success-index` and `credentials` on Books and four of the six Resume mutants. A 6 of 6 would show the agent acts on the feedback, not that its tests are stronger in general. Resume is no longer a fully independent signal for this check either; a new held-out task would be.
+- **Resume may get harder.** The check now asks for more than its grader does, such as clearing an old error when loading starts, and runs there already reach the 600 s limit.
+- **Time.** Each check runs up to 21 test runs instead of 13. At the 40 s measured for 12 changes, Books' 16 take about 55 s of the 600 s.
