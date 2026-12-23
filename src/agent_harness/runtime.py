@@ -500,7 +500,7 @@ def run(
                             summary = mutation.check(workspace, run_tests)
                             checked_since_write = summary["status"] == "ok"
                             result = summary["message"]
-                            source_range = {key: summary[key] for key in ("mutants", "caught", "survivors")
+                            source_range = {key: summary[key] for key in ("mutants", "caught", "survivors", "not_tried")
                                             if key in summary}
                             source_range["check_status"] = summary["status"]
                         else:

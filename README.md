@@ -101,7 +101,7 @@ Presets (all can be overridden by later options):
 | `isolated` | qwen3-coder:30b | `normal` rules + mutation check (`check_tests`) + isolation check + unattended safeguards; 600 s run, 300 s per reply |
 | `auto`, `checked`, `patient` | | Earlier experiments, kept for comparison |
 
-Result with qwen3-coder:30b, three runs each: `isolated` writes the strongest tests (Books passes with 5 of 6 mutants caught every time; the held-out Resume task passes 2 of 3), and `normal` is the most reliable on the simpler held-out task (3 of 3). See [the comparison](docs/experiments/coding-limits-and-models.md) and [how it got there](docs/experiments/coding-books-store-test.md).
+Result with qwen3-coder:30b, three runs each: `isolated` writes the strongest tests (Books passes with 5 of 6 mutants caught every time; the held-out Resume task passes 2 of 3), and `normal` is the most reliable on the simpler held-out task (3 of 3). These runs predate the `check_tests` rule that leaves out one object property at a time ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6)); no model run has used it yet. See [the comparison](docs/experiments/coding-limits-and-models.md) and [how it got there](docs/experiments/coding-books-store-test.md).
 
 `--unattended` keeps the PC awake for the run, starts Ollama if it is down, allows a cold model load, and retries only infrastructure failures. `benchmarks/run_matrix.ps1` runs several in a row, `benchmarks/matrix_status.ps1` shows progress, and `benchmarks/mutation_probe.py` runs either test check on a test file by hand.
 
