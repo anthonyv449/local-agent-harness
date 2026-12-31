@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -53,6 +54,17 @@ class StoreTests(Folder):
         row = store.find(session.id[:5])
         self.assertEqual((row["outcome"], row["passed"], row["event_count"]), ("answer", 1, 3))
         self.assertEqual(json.loads(row["settings"]), {"seconds": 1})
+
+    def test_half_an_emoji_from_a_cut_off_reply_is_saved_and_shown(self):
+        store = self.store()
+        session = store.start(**DETAILS)
+        message = {"role": "assistant", "content": "done \ud83d"}
+        session.message(message)
+        self.assertEqual(store.messages(session.id), [message])
+        shown = subprocess.run([sys.executable, "-m", "agent_harness.sessions", "show", session.id], capture_output=True,
+                               env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "LAH_SESSIONS_DB": str(self.path)})
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn(b"done \\ud83d", shown.stdout)
 
     def test_reasoning_is_never_saved(self):
         store = self.store()
@@ -134,7 +146,13 @@ class CodingRunTests(Folder):
         prepare_base(owner.path, owner.commit, work, install=[FAKE_INSTALL])
         task = SimpleNamespace(id="demo", commit=owner.commit, text="Write the test.", readable=("store.js",),
                                writable=("tests/new.test.js",), test_paths=("tests",))
-        grader = SimpleNamespace(VERSION="demo/1", grade=lambda *a: {"passed": True})
+        self.graded = []
+
+        def grade(base, root, task, content):
+            self.graded.append(content)
+            return {"passed": True}
+
+        grader = SimpleNamespace(VERSION="demo/1", grade=grade)
         model = ScriptedModel(*turns)
         model.options = {"num_ctx": 4096}
         model.verify_local_model = lambda timeout: "digest"
@@ -170,22 +188,67 @@ class CodingRunTests(Folder):
         for text in ("unique-body", "all finished", "Write the test."):
             self.assertNotIn(text, self.trace)
 
+    def test_timeout_after_a_regression_grades_only_the_checkpoint_and_keeps_the_timeout(self):
+        results = iter([
+            CommandResult(0, 0, False, "PASS", {"numTotalTests": 4, "numPassedTests": 4}, {}),
+            CommandResult(1, 0, False, "FAIL", {"numTotalTests": 5, "numPassedTests": 4, "numFailedTests": 1}, {}),
+        ])
+        broken = call("write_file", path="tests/new.test.js", content="broken-edit")
+        self.run_task(Turn(calls=[self.WRITE]), Turn(calls=[call("run_tests")]),
+                      Turn(calls=[broken]), Turn(calls=[call("run_tests")]), RunError("model_timeout"),
+                      tests=lambda *a, **k: next(results), extra=("--keep-last-passing", "--keep"))
+        self.assertEqual(self.graded, ["test('unique-body', () => {});\n"])
+        (kept,) = (self.folder / "work" / "runs").glob("*/copy/tests/new.test.js")
+        self.assertEqual(kept.read_text(encoding="utf-8"), self.graded[0])
+        store = self.store()
+        (row,) = store.all()
+        self.assertEqual(row["outcome"], "model_timeout")
+        self.assertTrue(json.loads(row["grade"])["checkpoint_restored"])
+        (diff,) = [e["payload"]["text"] for e in store.events(row["id"]) if e["type"] == "diff"]
+        self.assertIn("unique-body", diff)
+        self.assertNotIn("broken-edit", diff)
+        self.assertIn('"checkpoint_restored": true', self.trace)
+        self.assertNotIn("unique-body", self.trace)
+        self.assertNotIn("broken-edit", self.trace)
+
     def test_a_model_failure_and_a_crash_are_recorded(self):
         def broken(*args, **kwargs):
             raise OSError("gone")
 
-        for turns, tests, error, outcome in (
+        def harness_bug(*args, **kwargs):
+            raise RuntimeError("bug in the harness, not a tool")
+
+        for turns, tests, patches, outcome in (
             ((RunError("model_timeout"),), None, None, "model_timeout"),
-            ((Turn(calls=[call("run_tests")]),), broken, OSError, "crashed"),
+            ((Turn(calls=[call("run_tests")]),) * 2, broken, None, "tool_crashed"),
+            ((), None, harness_bug, "crashed"),
         ):
             with self.subTest(outcome=outcome):
                 self.setUp()
-                if error is None:
+                if patches is None:
                     self.run_task(*turns, tests=tests)
                 else:
-                    with self.assertRaises(error):
+                    with patch.object(coding_task, "CodingTools", patches), self.assertRaises(RuntimeError):
                         self.run_task(*turns, tests=tests)
                 self.assertEqual(self.store().all()[0]["outcome"], outcome)
+
+    def test_a_tool_crash_is_kept_in_full_in_the_session_but_not_in_the_trace(self):
+        results = iter([OSError("private detail"), CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 1}, {})])
+
+        def flaky(*args, **kwargs):
+            result = next(results)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        self.run_task(Turn(calls=[self.WRITE]), Turn(calls=[call("run_tests")]), Turn(calls=[call("run_tests")]),
+                      Turn("ok"), tests=flaky)
+        self.assertEqual(self.code, 0)
+        store = self.store()
+        (crash,) = [e for e in store.events(store.all()[0]["id"]) if e["type"] == "tool_crash"]
+        self.assertIn("OSError: private detail", crash["payload"]["text"])
+        self.assertIn('"error": "OSError"', self.trace)
+        self.assertNotIn("private detail", self.trace)
 
     def test_a_failed_save_does_not_change_the_result(self):
         def break_database(*args, **kwargs):

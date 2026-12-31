@@ -3,6 +3,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from agent_harness.coding_toolset import CodingTools
 from agent_harness.commands import CommandResult, exact_name_pattern
 from agent_harness.isolation_check import check
 
@@ -68,9 +69,9 @@ class IsolationLoopTests(TestCase):
                         Turn(calls=[call("write_file", path="tests/new.test.js", content="x\n")]),
                         Turn(calls=[call("run_tests")]), Turn("done"), Turn("done"))
                     events = []
-                    run(model, "t", None, events.append, workspace=copy, run_tests=lambda: failing,
-                        tool_limit=4, isolation_check=enabled,
-                        run_single=lambda name: singles.append(name) or result(True))
+                    run(model, "t", None, events.append, tool_limit=4,
+                        toolsets=(CodingTools(copy, lambda: failing, isolation_check=enabled,
+                                              run_single=lambda name: singles.append(name) or result(True)),))
                     test_result = model.requests[2][0][-1]["content"]
                     reminder = model.requests[3][0][-1]["content"]
                     self.assertEqual("Isolation check" in test_result, enabled)

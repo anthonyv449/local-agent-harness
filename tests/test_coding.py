@@ -6,6 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
+from agent_harness.coding_toolset import TEST_GUIDANCE, CodingTools
 from agent_harness.commands import GUARD, jest_config
 from agent_harness.workspace import (
     MAX_WRITE, WorkingCopy, check_root, owner_snapshot, prepare_base, verify_base,
@@ -239,8 +240,8 @@ class CodingLoopTests(TestCase):
             Turn("done"),
         )
         events = []
-        answer = run(model, "task", None, events.append, workspace=self.copy, run_tests=fake_tests,
-                     tool_limit=6)
+        answer = run(model, "task", None, events.append, tool_limit=6,
+                     toolsets=(CodingTools(self.copy, fake_tests),))
         self.assertEqual(answer, "done")
         self.assertEqual(len(runs), 1)
         self.assertIn("Run run_tests after your last write", model.requests[3][0][-1]["content"])
@@ -255,7 +256,8 @@ class CodingLoopTests(TestCase):
         model = ScriptedModel(Turn(calls=[call("write_file", path="store.js", content="hacked")]),
                               Turn("give up"), Turn("give up"))
         events = []
-        run(model, "task", None, events.append, workspace=self.copy, run_tests=lambda: None, tool_limit=4)
+        run(model, "task", None, events.append, tool_limit=4,
+            toolsets=(CodingTools(self.copy, lambda: None),))
         tool = next(e for e in events if e.get("tool") == "write_file")
         self.assertEqual((tool["decision"], tool["status"]), ("denied", "path_not_allowed"))
         self.assertEqual(self.copy.changed_files(), [])
@@ -320,8 +322,8 @@ class FailedTestReminderTests(TestCase):
                 Turn(calls=[call("run_tests")]), Turn("fixed"),
             )
             events = []
-            self.assertEqual(run(model, "t", None, events.append, workspace=copy,
-                                 run_tests=lambda: next(results), tool_limit=6), "fixed")
+            self.assertEqual(run(model, "t", None, events.append, tool_limit=6,
+                                 toolsets=(CodingTools(copy, lambda: next(results)),)), "fixed")
             self.assertEqual(sum(e["event"] == "failed_test_reminder" for e in events), 1)
             self.assertIn("failed with: Cannot find module 'x'", model.requests[3][0][-1]["content"])
             copy.delete()
@@ -420,14 +422,14 @@ class TextEditTests(TestCase):
             Turn("done"),
         )
         events = []
-        answer = run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: next(checks),
-                     tool_limit=4, allow_text_edits=True, check_on_write=True)
+        answer = run(model, "t", None, events.append, tool_limit=4,
+                     toolsets=(CodingTools(self.copy, lambda: next(checks), allow_text_edits=True, check_on_write=True),))
         self.assertEqual(answer, "done")
         self.assertIn("First error: Cannot find module '../stores/a'", model.requests[1][0][-1]["content"])
         self.assertIn("Automatic test run: passed, 3 of 3", model.requests[2][0][-1]["content"])
         self.assertFalse(any(e["event"] in ("coding_reminder", "failed_test_reminder") for e in events))
         plain = ScriptedModel(Turn("x"), Turn("x"))
-        run(plain, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None, tool_limit=2)
+        run(plain, "t", None, lambda _: None, tool_limit=2, toolsets=(CodingTools(self.copy, lambda: None),))
         self.assertNotIn("replace_text", [t["function"]["name"] for t in plain.requests[0][1]])
 
     def test_module_hint_is_opt_in_and_reaches_the_test_result_and_reminder(self):
@@ -446,8 +448,8 @@ class TextEditTests(TestCase):
                 Turn("done"),
             )
             events = []
-            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: failing,
-                tool_limit=4, module_hints=enabled)
+            run(model, "t", None, events.append, tool_limit=4,
+                toolsets=(CodingTools(self.copy, lambda: failing, module_hints=enabled),))
             test_result = model.requests[2][0][-1]["content"]
             reminder = model.requests[3][0][-1]["content"]
             self.assertEqual(hint in test_result, enabled)
@@ -483,8 +485,8 @@ class TextEditTests(TestCase):
                 Turn("done"), Turn("done"), Turn("done")]
             model = ScriptedModel(*turns)
             events = []
-            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: None,
-                tool_limit=4, read_imports=enabled)
+            run(model, "t", None, events.append, tool_limit=4,
+                toolsets=(CodingTools(self.copy, lambda: None, read_imports=enabled),))
             write_result = model.requests[2 if read_first else 1][0][-1]["content"]
             self.assertEqual(notice in write_result, enabled and not read_first)
             write = [e for e in events if e.get("tool") == "write_file"][0]
@@ -493,11 +495,11 @@ class TextEditTests(TestCase):
     def test_test_guidance_is_opt_in_and_names_no_project(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from test_agent import ScriptedModel
-        from agent_harness.runtime import TEST_GUIDANCE, Turn, run
+        from agent_harness.runtime import Turn, run
         for enabled in (True, False):
             model = ScriptedModel(Turn("x"), Turn("x"), Turn("x"))
-            run(model, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None,
-                tool_limit=2, test_guidance=enabled)
+            run(model, "t", None, lambda _: None, tool_limit=2,
+                toolsets=(CodingTools(self.copy, lambda: None, test_guidance=enabled),))
             self.assertEqual(TEST_GUIDANCE in model.requests[0][0][0]["content"], enabled)
         for word in ("store", "zustand", "book", "resume", "jest", "fetch"):
             self.assertNotIn(word, TEST_GUIDANCE.lower())
@@ -543,8 +545,8 @@ class MutationLoopTests(TestCase):
                 Turn("done"),
             )
             events = []
-            run(model, "t", None, events.append, workspace=self.copy, run_tests=lambda: passing,
-                tool_limit=6, mutation_check=enabled)
+            run(model, "t", None, events.append, tool_limit=6,
+                toolsets=(CodingTools(self.copy, lambda: passing, mutation_check=enabled),))
             names = [t["function"]["name"] for t in model.requests[0][1]]
             self.assertEqual("check_tests" in names, enabled)
             self.assertEqual(sum(e["event"] == "mutation_reminder" for e in events), 1 if enabled else 0)

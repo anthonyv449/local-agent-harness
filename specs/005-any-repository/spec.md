@@ -2,7 +2,7 @@
 
 **Feature Branch** `005-any-repository`  
 **Created** 2026-12-22  
-**Status** Planned 2026-12-31 in [plan.md](plan.md). The owner accepted decisions 1–8 on 2026-12-22 and added decision 9 on 2026-12-31.  
+**Status** Phase 1 of [plan.md](plan.md) (User Story 5) is implemented and tested offline. The rest is planned. The owner accepted decisions 1–8 on 2026-12-22 and added decision 9 on 2026-12-31.  
 **Roadmap** Finishes the milestone 4 coding pilot by making it general. The milestone 5 comparison with external agents can then use tasks from more than one repository.
 
 **Input** Run the harness on any local Git repository with one command. The operator describes the task in a file instead of editing Python, and every spec 004 boundary still holds.

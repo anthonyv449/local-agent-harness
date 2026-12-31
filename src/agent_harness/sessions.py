@@ -80,8 +80,13 @@ class Session:
 
     def append(self, kind: str, payload: dict) -> None:
         self.seq += 1
+        text = json.dumps(payload, ensure_ascii=False)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            text = json.dumps(payload)  # Half an emoji, from a cut-off reply, only survives escaped.
         self._write("INSERT INTO events VALUES (?, ?, ?, ?, ?)",
-                    (self.id, self.seq, _now(), kind, json.dumps(payload, ensure_ascii=False)))
+                    (self.id, self.seq, _now(), kind, text))
 
     def message(self, message: dict) -> None:
         # Reasoning text is never kept (constitution IV).
@@ -187,7 +192,8 @@ def main(argv=None) -> int:
         print(path)
         return 0
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")  # The Windows console default cannot print all file text.
+        # The Windows console default cannot print all file text, and no encoding can print half an emoji.
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     if not path.is_file():
         print(f"No saved sessions at {path}.", file=sys.stderr)
         return 0 if args.command == "list" else 1

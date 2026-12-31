@@ -45,3 +45,5 @@ CHECK_TESTS = {
 CODING_TOOLS = [{"type": "function", "function": tool} for tool in (READ_FILE, WRITE_FILE, RUN_TESTS)]
 EDIT_TOOL = {"type": "function", "function": REPLACE_TEXT}
 CHECK_TOOL = {"type": "function", "function": CHECK_TESTS}
+# Every coding tool, offered in this run or not. The trace names a call to one that is turned off.
+CODING_TOOL_NAMES = frozenset(tool["name"] for tool in (READ_FILE, WRITE_FILE, REPLACE_TEXT, RUN_TESTS, CHECK_TESTS))

@@ -101,7 +101,9 @@ Presets (all can be overridden by later options):
 | `isolated` | qwen3-coder:30b | `normal` rules + mutation check (`check_tests`) + isolation check + unattended safeguards; 600 s run, 300 s per reply |
 | `auto`, `checked`, `patient` | | Earlier experiments, kept for comparison |
 
-Result with qwen3-coder:30b, three runs each: `isolated` writes the strongest tests (Books passes with 5 of 6 mutants caught every time; the held-out Resume task passes 2 of 3), and `normal` is the most reliable on the simpler held-out task (3 of 3). These runs predate the `check_tests` rule that leaves out one object property at a time ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6)); no model run has used it yet. See [the comparison](docs/experiments/coding-limits-and-models.md) and [how it got there](docs/experiments/coding-books-store-test.md).
+Spec 004 result with qwen3-coder:30b, three runs each: `isolated` wrote the strongest tests (Books passed with 5 of 6 mutants caught every time; the held-out Resume task passed 2 of 3), and `normal` was the most reliable on the simpler held-out task (3 of 3). These runs predate the `check_tests` rule that leaves out one object property at a time ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6)). See [the comparison](docs/experiments/coding-limits-and-models.md) and [the spec 005 reruns](docs/experiments/passing-test-checkpoint.md).
+
+Add `--keep-last-passing` to `run` to recover from a later failing or untested edit. The harness keeps the last file that passed the full task's Jest command in this attempt, restores it before grading if needed, and reports `checkpoint_restored` in the grade. The original model outcome, including a timeout, stays visible. No preset enables this automatically. This protects a passing test run, not a particular mutation score: the hidden grader sees only the selected file.
 
 `--unattended` keeps the PC awake for the run, starts Ollama if it is down, allows a cold model load, and retries only infrastructure failures. `benchmarks/run_matrix.ps1` runs several in a row, `benchmarks/matrix_status.ps1` shows progress, and `benchmarks/mutation_probe.py` runs either test check on a test file by hand.
 
@@ -115,6 +117,12 @@ The Jest integration tests run when `LAH_WEBSITE` is set:
 $env:PYTHONPATH = 'src;benchmarks'; $env:LAH_WEBSITE = '<website checkout>'
 python -m unittest discover -s tests
 ```
+
+## Tools (spec 005)
+
+The coding tools sit behind the interface in [tools.py](src/agent_harness/tools.py): a toolset lists its schemas, runs a call with `execute(name, args)`, and says what is left to do before the agent answers. The loop in `runtime.py` takes any number of them through `toolsets=`, so a new kind of tool needs no change to the loop. The fixture and tracing tools are still inside it.
+
+If a tool breaks, the agent is told and can carry on. Two breaks in a row end the run as `tool_crashed`. The trace records only the error's type. The full error goes to stderr and the saved session.
 
 ## Saved sessions (spec 006)
 
