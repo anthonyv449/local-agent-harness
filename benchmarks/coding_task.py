@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 
+from agent_harness.coding_toolset import CodingTools
 from agent_harness.commands import exact_name_pattern, run_jest
 from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
 from agent_harness.runtime import RunError, run
@@ -165,6 +166,16 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
                            settings={**settings, "options": model.options},
                            on_error=lambda code: record({"event": "session_save_failed", "error": code}))
 
+    def coding_tools(copy: WorkingCopy) -> CodingTools:
+        def tests(name_pattern: str | None = None):
+            return run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout, name_pattern=name_pattern)
+
+        return CodingTools(
+            copy, tests, run_single=lambda name: tests(exact_name_pattern(name)),
+            allow_text_edits=args.text_edits, check_on_write=args.check_on_write, module_hints=args.module_hints,
+            read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
+            mutation_check=args.mutation_check, isolation_check=args.isolation_check)
+
     def attempt(number: int) -> str:
         try:
             ready = prepare_model(number)
@@ -191,13 +202,7 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
             state["answer"] = ""
             state["answer"] = run(
                 model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
-                workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
-                module_hints=args.module_hints, call_seconds=args.call_seconds,
-                read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
-                mutation_check=args.mutation_check, isolation_check=args.isolation_check,
-                run_single=lambda name: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout,
-                                                 name_pattern=exact_name_pattern(name)),
-                run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout),
+                call_seconds=args.call_seconds, toolsets=(coding_tools(copy),),
                 save_message=session.message if session else None)
             outcome = "answer"
         except RunError as error:

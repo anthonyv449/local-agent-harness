@@ -5,7 +5,6 @@ from typing import Protocol
 from uuid import uuid4
 
 from .coding_tools import CODING_TOOL_NAMES
-from .coding_toolset import CodingTools
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
 from .tools import Toolset
 
@@ -102,18 +101,7 @@ def run(
     free_unread_claims: bool = False,
     retry_empty_reply: bool = False,
     free_rejected_repeats: bool = False,
-    workspace=None,
-    run_tests: Callable[[], object] | None = None,
-    allow_text_edits: bool = False,
-    check_on_write: bool = False,
-    module_hints: bool = False,
     call_seconds: float = 60,
-    read_imports: bool = False,
-    edit_limit: bool = False,
-    test_guidance: bool = False,
-    mutation_check: bool = False,
-    isolation_check: bool = False,
-    run_single: Callable[[str], object] | None = None,
     save_message: Callable[[dict], None] | None = None,
     toolsets: tuple[Toolset, ...] = (),
 ) -> str:
@@ -213,14 +201,6 @@ def run(
             "Search results are leads. Required repositories: "
             + ", ".join(sorted(pending_source_repos)) + "."
         )
-    if (workspace is None) != (run_tests is None):
-        raise ValueError("Coding tasks need both a working copy and a test runner.")
-    if workspace is not None:
-        toolsets = (*toolsets, CodingTools(
-            workspace, run_tests, allow_text_edits=allow_text_edits, check_on_write=check_on_write,
-            module_hints=module_hints, read_imports=read_imports, edit_limit=edit_limit, test_guidance=test_guidance,
-            mutation_check=mutation_check, isolation_check=isolation_check, run_single=run_single,
-        ))
     toolset_for: dict[str, Toolset] = {}
     for toolset in toolsets:
         schemas = toolset.schemas()
