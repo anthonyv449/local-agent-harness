@@ -1,0 +1,81 @@
+# Research — Coding tasks on any repository
+
+"Tested" means a throwaway script ran it on Linux on 2026-12-31. None of that code is in this repository. Nothing here has run on Windows or with a live model.
+
+## 1. Tools behind `execute`
+
+**Decision** A toolset has four methods: `schemas`, `instructions`, `execute`, and `before_answer`. See [contracts/toolset.md](contracts/toolset.md).
+
+**Why not only `execute(name, args) → string`?** That is the shape in Anthropic's [managed agents article](https://www.anthropic.com/research/managed-agents), but this loop needs more than text. It counts refusals differently from successes and writes sizes and counts to the trace. The coding tools also remind the agent to run its tests before it answers. A small result object and one extra method cover both.
+
+**Tested** The coding branches were moved into a toolset on a copy of `main` with #8 and #10 merged:
+
+| Check | Result |
+|---|---|
+| 4,000 random scripted runs, old loop against new | Identical messages, tool schemas, traces, answers, and errors |
+| Existing tests | 164 of 165 gave the same result. The other expects a tool crash to end the run, which FR-025 changes. |
+| Size of `run()` | 681 lines to about 560 |
+| A test runner that raises `OSError` | Before: the run ended with no `finish` event. After: the model was told, and the run continued. |
+| Two crashes in a row | The run stopped as `tool_crashed` |
+| A toy light-switch toolset | Completed a run, including one refused call, with no change to the loop |
+
+The random runs first exposed two trace differences in the draft: a missing `not_tried` count, and disabled tools logged as `unknown`. Keep the comparison as a test while the move is made.
+
+**Compatibility** Move the code first and keep `run()`'s 11 coding parameters as a thin adapter, so existing tests check the move unchanged. Then switch callers to `toolset=` and remove them.
+
+**Rejected** Moving the fixture and tracing tools too. Tracing tools refund budget, narrow the next turn, and trigger recovery turns inside the loop. Moving them would risk spec 003's recorded behavior for no current use.
+
+## 2. Changed files and the patch
+
+**Decision** Let Git compare the run copy with the base commit, using the base's repository and the copy as the work tree. Use a temporary index and a temporary object folder, and exclude linked folders and left-out secret files by path.
+
+**Tested** The patch for a changed file with no final newline plus a new file passed `git apply --check` in a fresh clone and gave identical bytes. Ignored `__pycache__` files were listed separately from real changes, and an unexpected change to another file was caught.
+
+Two traps found:
+
+- Without a temporary object folder, `git add -N` writes an object into the base repository.
+- A linked `node_modules` is reported as a new file, because the ignore rule `node_modules/` matches only real folders. Junctions on Windows still need checking.
+
+**Rejected** Fixing the current `difflib` diff. It would mean rebuilding Git's rules for newlines, ignored files, and new files.
+
+## 3. Test reports
+
+**Decision** Read JUnit XML and TRX with `xml.etree`. Take totals, failures, skips, and failed test names. Treat a missing or malformed report, or zero tests, as a failed run. Refuse reports over 5 MB or with a `DOCTYPE`, because agent-written tests can influence them.
+
+**Tested** A pytest JUnit report gave the right totals and failed names. A run with no tests reported `tests="0"`. TRX is untested until the .NET check supplies a real one.
+
+## 4. Base copies
+
+**Decision** Name each base by the first 12 characters of a SHA-256 over the checkout's resolved path, commit, preparation commands, and linked folders. Four places outside `workspace.py` build the old path by hand, two of them in #9. Replace them with one function.
+
+## 5. Finding definitions
+
+**Decision** One line pattern per language family, chosen by file extension, ranks definitions first. Other files fall back to plain text search.
+
+**Tested**
+
+- **Python** All 176 functions and classes in this repository's `src` and `benchmarks` were found with no false matches, checked against Python's own parser.
+- **C#** Nine names in `personal-website-api` returned their definitions, including `SearchBooksLogic`, `BuildWhereClause`, and all 14 `Execute` methods.
+- **JavaScript and TypeScript** Eight names in one short sample. This is the weakest evidence, so phase 5 needs real files.
+
+**Rejected** Parser libraries such as tree-sitter. They add a dependency for something line patterns handle so far.
+
+## 6. Reading committed files
+
+**Decision** Read files with one `git cat-file --batch` process.
+
+**Tested** 58 C# files took 2.1 seconds with the current two processes per file and 0.02 seconds in one batch.
+
+## 7. Jest in other repositories
+
+`jest_config` (`commands.py`, lines 65–75) assumes a `jest.config.js` at the root. Add an optional `config` path to the task file, and stop with a clear message when none exists. Settings kept only in `package.json` are not supported at first.
+
+## 8. .NET, not tested
+
+**Likely decision** Leave out `--no-restore`, so each run restores from the local package cache. The spec's example would then change.
+
+The .NET SDK and NuGet could not be reached from here. Three things need the operator's PC:
+
+- Whether `--no-restore` can work in a fresh copy. It probably cannot: .NET needs `obj/project.assets.json`, which only a restore creates, and that file records absolute paths, so copying it from the base is risky.
+- Whether a normal restore in the fresh copy succeeds offline from the local package cache, and whether building the Azure Functions project uses the network.
+- Whether `LogFileName` accepts a full path, which `{report}` relies on.
