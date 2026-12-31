@@ -4,17 +4,20 @@ The owner's checkout is only read: a base copy is cloned from it once per pinned
 each run gets a fresh copy of the base's tracked files. git worktree is not used because it
 writes into the owner's .git folder.
 """
-from dataclasses import dataclass
 import difflib
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import shutil
 import subprocess
+import sys
 import uuid
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from .task_file import secret_path
 
 MAX_WRITE = 16 * 1024
 MAX_READ_LINES = 80
@@ -29,7 +32,7 @@ def default_root() -> Path:
 
 def _git(*args: str, cwd: Path) -> str:
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, encoding="utf-8",
                           timeout=120, env=env).stdout
 
 
@@ -49,44 +52,84 @@ def owner_snapshot(checkout: Path) -> dict:
             "status": _git("status", "--porcelain", "--untracked-files=all", cwd=checkout)}
 
 
-def _lock_hash(base: Path) -> str:
-    lock = base / "package-lock.json"
-    return hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
+def _identity(source, commit, install, links):
+    return {"source": str(source.resolve()), "commit": commit,
+            "commands": [list(c) for c in install or ()], "links": list(links)}
 
 
-def _dependency_count(base: Path) -> int:
-    modules = base / "node_modules"
-    return sum(len(files) for _, _, files in os.walk(modules)) if modules.is_dir() else 0
+def _key(identity: dict) -> str:
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def prepare_base(source: Path, commit: str, root: Path, *, install: list[list[str]] | None) -> Path:
+def base_path(root: Path, source: Path, task) -> Path:
+    return root / "base" / _key(_identity(source, task.commit, task.prepare, task.links))
+
+
+def _dependencies(base: Path, links) -> dict:
+    """Detect linked-tree changes without following package-manager junctions."""
+    result = {}
+    for name in links:
+        folder = base / name
+        if not folder.is_dir() or folder.resolve() != folder.absolute():
+            raise ValueError(f"Missing or redirected dependency folder: {name}")
+        digest = hashlib.sha256()
+        count = 0
+        for current, dirs, files in os.walk(folder):
+            dirs[:] = sorted(d for d in dirs if not (Path(current) / d).is_junction())
+            for file in sorted(files):
+                path = Path(current) / file
+                info = path.lstat()
+                digest.update(f"{path.relative_to(folder)}:{info.st_size}:{info.st_mtime_ns}\0".encode())
+                count += 1
+        result[name] = {"files": count, "fingerprint": digest.hexdigest()}
+    return result
+
+
+def _locks(base: Path) -> dict:
+    return {name: hashlib.sha256((base / name).read_bytes()).hexdigest()
+            for name in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "packages.lock.json")
+            if (base / name).is_file()}
+
+
+def prepare_base(source: Path, commit: str, root: Path, *, install, links=("node_modules",)) -> Path:
     """Clone the owner's checkout at a pinned commit and run its preparation commands once.
 
     This is the operator step and the only one that may use the network, for example npm ci and
     building local packages whose entry points are uncommitted build output.
     """
-    base = root / "base" / commit[:12]
-    manifest = base.parent / f"{commit[:12]}.json"
+    identity = _identity(source, commit, install, links)
+    base = root / "base" / _key(identity)
+    manifest = base.with_suffix(".json")
     if not base.exists():
         base.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "--quiet", "--no-checkout", str(source), str(base)], check=True,
+        subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", str(source.resolve()), str(base)], check=True,
                        capture_output=True, timeout=600)
-        _git("checkout", "--quiet", "--detach", commit, cwd=base)
-        for command in install or ():
-            subprocess.run(command, cwd=base, check=True, capture_output=True, timeout=1800)
-        manifest.write_text(json.dumps({"commit": commit, "lock": _lock_hash(base),
-                                        "dependencies": _dependency_count(base)}), encoding="utf-8")
+        try:
+            _git("checkout", "--quiet", "--detach", commit, cwd=base)
+            for command in install or ():
+                print("prepare:", json.dumps(command), file=sys.stderr, flush=True)
+                argv = [shutil.which(command[0]) or command[0], *command[1:]]
+                subprocess.run(argv, cwd=base, check=True, timeout=1800, stdout=subprocess.DEVNULL)
+            manifest.write_text(json.dumps({"identity": identity, "locks": _locks(base),
+                                            "dependencies": _dependencies(base, links)}), encoding="utf-8")
+        except BaseException:
+            shutil.rmtree(base, ignore_errors=True)
+            raise
     verify_base(base, commit)
     return base
 
 
 def verify_base(base: Path, commit: str) -> None:
-    manifest = json.loads((base.parent / f"{commit[:12]}.json").read_text(encoding="utf-8"))
-    if _git("rev-parse", "HEAD", cwd=base).strip() != commit or manifest["commit"] != commit:
+    if not base.is_dir() or not base.with_suffix(".json").is_file():
+        raise ValueError("Base not found. Run prepare for this checkout and task first.")
+    manifest = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
+    identity = manifest["identity"]
+    if (_key(identity) != base.name or identity["commit"] != commit
+            or _git("rev-parse", "HEAD", cwd=base).strip() != commit):
         raise ValueError("Base copy is not at the pinned commit.")
-    if _git("status", "--porcelain", cwd=base).strip():
+    if _git("status", "--porcelain", "--untracked-files=no", cwd=base).strip():
         raise ValueError("Base copy has changed tracked files.")
-    if _lock_hash(base) != manifest["lock"] or _dependency_count(base) != manifest["dependencies"]:
+    if _locks(base) != manifest["locks"] or _dependencies(base, identity["links"]) != manifest["dependencies"]:
         raise ValueError("Base copy dependencies changed since preparation.")
 
 
@@ -104,6 +147,8 @@ class WorkingCopy:
     base: Path
     readable: tuple[str, ...]
     writable: tuple[str, ...]
+    links: tuple[str, ...] = ("node_modules",)
+    omitted: int = 0
 
     @classmethod
     def create(cls, base: Path, root: Path, *, readable: tuple[str, ...], writable: tuple[str, ...]):
@@ -112,14 +157,30 @@ class WorkingCopy:
         path = run / "copy"
         path.mkdir(parents=True)
         (run / "meta").mkdir()
-        for name in _git("ls-files", "-z", cwd=base).split("\0"):
-            if name:
+        links = tuple(json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))["identity"]["links"])
+        copy = cls(path, base, readable, writable, links)
+        try:
+            for name in _git("ls-files", "-z", cwd=base).split("\0"):
+                if not name:
+                    continue
+                if secret_path(name):
+                    copy.omitted += 1
+                    continue
+                if any((name.casefold() + "/").startswith(link.casefold() + "/") for link in links):
+                    raise ValueError("A linked dependency folder overlaps tracked files")
+                source = base / name
+                if source.is_symlink() or not source.is_file() or source.resolve() != source.absolute():
+                    raise ValueError("Tracked links and submodules are not supported")
                 destination = path / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(base / name, destination)
-        if (base / "node_modules").is_dir():
-            _link_directory(base / "node_modules", path / "node_modules")
-        return cls(path, base, readable, writable)
+                shutil.copy2(source, destination)
+            for link in links:
+                (path / link).parent.mkdir(parents=True, exist_ok=True)
+                _link_directory(base / link, path / link)
+            return copy
+        except BaseException:
+            copy.delete()
+            raise
 
     @property
     def meta(self) -> Path:
@@ -134,7 +195,8 @@ class WorkingCopy:
         target = self.root.joinpath(*pure.parts)
         # Resolve links so a planted link cannot point outside the working copy.
         real = Path(os.path.realpath(target))
-        if self.root.resolve() not in real.parents or "node_modules" in pure.parts:
+        if (self.root.resolve() not in real.parents or real != target.absolute() or secret_path(relative)
+                or "node_modules" in pure.parts or any(pure.is_relative_to(link) for link in self.links)):
             raise PermissionError("path_not_allowed")
         return target
 
@@ -219,29 +281,40 @@ class WorkingCopy:
         return {"path": args["path"], "bytes": len(data), "lines": len(updated.splitlines())}
 
     def changed_files(self) -> list[str]:
-        """Files that differ from the base, ignoring the linked node_modules."""
+        """Files that differ from the base, excluding shared dependencies and omitted secrets."""
         changed = []
+        tracked = {p for p in _git("ls-files", "-z", cwd=self.base).split("\0") if p and not secret_path(p)}
         for current, folders, files in os.walk(self.root):
-            folders[:] = [f for f in folders if f != "node_modules" or Path(current) != self.root]
+            for folder in folders[:]:
+                path = Path(current) / folder
+                relative = path.relative_to(self.root).as_posix()
+                if relative in self.links or path.is_symlink() or path.is_junction():
+                    folders.remove(folder)
+                    if relative not in self.links or path.resolve() != (self.base / relative).resolve():
+                        raise ValueError("Unexpected directory link in run copy")
             for name in files:
                 path = Path(current) / name
                 relative = path.relative_to(self.root).as_posix()
+                if path.is_symlink():
+                    raise ValueError("Unexpected file link in run copy")
                 original = self.base / relative
-                if not original.is_file() or original.read_bytes() != path.read_bytes():
+                if relative not in tracked or original.read_bytes() != path.read_bytes():
                     changed.append(relative)
-        return sorted(changed)
+                tracked.discard(relative)
+        return sorted(changed + list(tracked))
 
     def diff(self) -> str:
         chunks = []
         for relative in self.changed_files():
             original = self.base / relative
+            if secret_path(relative):
+                continue
             before = original.read_text(encoding="utf-8", errors="replace").splitlines(True) if original.is_file() else []
-            after = (self.root / relative).read_text(encoding="utf-8", errors="replace").splitlines(True)
+            path = self.root / relative
+            after = path.read_text(encoding="utf-8", errors="replace").splitlines(True) if path.is_file() else []
             chunks.extend(difflib.unified_diff(before, after, f"a/{relative}", f"b/{relative}"))
         return "".join(chunks)
 
     def delete(self) -> None:
-        link = self.root / "node_modules"
-        if link.exists() or link.is_symlink():
-            os.rmdir(link) if os.name == "nt" else link.unlink()  # Removes the link, not the base.
+        # Python 3.12 rmtree removes junctions and directory symlinks without traversing them.
         shutil.rmtree(self.root.parent)

@@ -17,5 +17,13 @@ Tasks for a later phase are added when it starts.
 
 ## Before later phases
 
-- [ ] T009 Run the .NET check in [quickstart.md](quickstart.md#1-net-check) on the operator's PC. Needed for phase 4.
-- [ ] T010 Owner decides whether run copies leave out tracked secret files. Needed for phase 3.
+- [ ] T009 Finish the [disconnected .NET check](quickstart.md#1-net-check) before phase 4. [Windows cache-only check](research.md#8-net-on-windows): 23/23 passed after a full build; a restore alone was insufficient. Absolute TRX path verified and sanitized sample saved. No adapter was disconnected.
+- [x] T010 Owner approved omitting tracked secrets by default. Run copies omit recognized names and report a count.
+
+## Phase 2 — Task files and the command (US1, FR-001 to FR-007)
+
+- [x] T011 Validate an explicit external TOML task file, including nested keys and exact paths, before preparing or running anything.
+- [x] T012 Move Books and Resume to `tasks/` and keep the benchmark wrappers and hidden graders. Compared every previous task field with `2c1b0a6`: both identical.
+- [x] T013 Pin the prepared commit; key bases by checkout, commit, commands and linked folders. Check manifests, dependency changes, and owner status.
+- [x] T014 Provide `python -m agent_harness.coding` and `agent-harness-code`. Support guarded Jest, the original presets and limits, optional checkpoints, saved sessions, and `unverified` without a grader.
+- [x] T015 Exercise a new fixture repository with a scripted model. A separate scripted smoke run on the pinned website passed the new test with no new suite failures, left owner and base unchanged and exited 3 (`unverified`). Two existing suites were already failing. This is not a live model score.

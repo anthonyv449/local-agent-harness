@@ -62,11 +62,11 @@ def module_hint(error: str, files: tuple[str, ...] | list[str]) -> str:
     return ("Allowed files with that name: " + ", ".join(found) + ".") if found else ""
 
 
-def jest_config(copy_root: Path, meta: Path) -> Path:
+def jest_config(copy_root: Path, meta: Path, config_path: str = "jest.config.js") -> Path:
     """A harness-owned config that extends the repository's own and appends the network guard."""
     config = meta / "harness.jest.config.js"
     config.write_text(
-        "const base = require(" + json.dumps(str(copy_root / "jest.config.js")) + ");\n"
+        "const base = require(" + json.dumps(str(copy_root / config_path)) + ");\n"
         "module.exports = {...base, rootDir: " + json.dumps(str(copy_root)) + ",\n"
         "  setupFiles: [...(base.setupFiles || []), " + json.dumps(str(GUARD)) + "],\n"
         "  watchman: false, cache: false};\n",
@@ -84,7 +84,7 @@ def exact_name_pattern(name: str) -> str:
 
 
 def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeout: float = 120,
-             name_pattern: str | None = None) -> CommandResult:
+             name_pattern: str | None = None, config_path: str = "jest.config.js") -> CommandResult:
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("Node is required.")
@@ -92,11 +92,11 @@ def run_jest(copy_root: Path, meta: Path, test_paths: tuple[str, ...], *, timeou
     report = meta / "jest.json"
     report.unlink(missing_ok=True)
     command = [node, str(copy_root / "node_modules" / "jest" / "bin" / "jest.js"),
-               "--config", str(jest_config(copy_root, meta)), "--runInBand", "--ci", "--json",
+               "--config", str(jest_config(copy_root, meta, config_path)), "--runInBand", "--ci", "--json",
                "--outputFile", str(report),
                *(["--testNamePattern", name_pattern] if name_pattern else []),
                # Jest matches patterns against native paths, which use backslashes on Windows.
-               *(path.replace("/", "[\\\\/]") for path in test_paths)]
+               *("[\\\\/]" + re.escape(path).replace("/", "[\\\\/]") + "([\\\\/]|$)" for path in test_paths)]
     env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE")
            if key in os.environ}
     env.update({"CI": "1", "NODE_ENV": "test", "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"})

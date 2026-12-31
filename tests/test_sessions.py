@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from agent_harness import sessions
+from agent_harness import coding, sessions
 from agent_harness.commands import CommandResult
 from agent_harness.runtime import RunError, Turn, run
 from agent_harness.sessions import SessionStore, check_path
@@ -145,6 +145,8 @@ class CodingRunTests(Folder):
         work = self.folder / "work"
         prepare_base(owner.path, owner.commit, work, install=[FAKE_INSTALL])
         task = SimpleNamespace(id="demo", commit=owner.commit, text="Write the test.", readable=("store.js",),
+                               prepare=(FAKE_INSTALL,), links=("node_modules",), timeout=120,
+                               config="jest.config.js", digest="demo",
                                writable=("tests/new.test.js",), test_paths=("tests",))
         self.graded = []
 
@@ -160,10 +162,10 @@ class CodingRunTests(Folder):
         out, trace = io.StringIO(), self.folder / "trace.jsonl"
         with patch.dict(coding_task.TASKS, {"books-store-test": task}), \
                 patch.dict(coding_task.GRADERS, {"demo": grader}), \
-                patch.object(coding_task, "OllamaModel", lambda **k: model), \
-                patch.object(coding_task, "request", lambda *a: {"version": "0"}), \
-                patch.object(coding_task, "warm_up", lambda *a: 0), \
-                patch.object(coding_task, "run_jest", tests or (lambda *a, **k: passing)), \
+                patch.object(coding, "OllamaModel", lambda **k: model), \
+                patch.object(coding, "request", lambda *a: {"version": "0"}), \
+                patch.object(coding, "warm_up", lambda *a: 0), \
+                patch.object(coding, "run_jest", tests or (lambda *a, **k: passing)), \
                 patch.dict(os.environ, {"LAH_SESSIONS_DB": str(self.path)}), \
                 redirect_stdout(out), redirect_stderr(io.StringIO()):
             try:
@@ -228,7 +230,7 @@ class CodingRunTests(Folder):
                 if patches is None:
                     self.run_task(*turns, tests=tests)
                 else:
-                    with patch.object(coding_task, "CodingTools", patches), self.assertRaises(RuntimeError):
+                    with patch.object(coding, "CodingTools", patches), self.assertRaises(RuntimeError):
                         self.run_task(*turns, tests=tests)
                 self.assertEqual(self.store().all()[0]["outcome"], outcome)
 

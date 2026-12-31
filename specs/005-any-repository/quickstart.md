@@ -2,13 +2,13 @@
 
 ## 1. .NET check
 
-Do this before building anything. It answers research item 8. Run it in PowerShell with .NET 8 or later, using a scratch folder outside any repository.
+The [Windows cache-only check](research.md#8-net-on-windows) passed after a full build populated the cache. To finish T009, confirm with the PC disconnected. Run in PowerShell with .NET 8 or later, using a fresh scratch folder outside any repository.
 
 ```powershell
 $repo = '<personal-website-api checkout>'
 $work = Join-Path $env:TEMP 'lah-dotnet-check'
 git clone $repo "$work\base"
-dotnet restore "$work\base\personal-website-api.Tests"
+dotnet build "$work\base\personal-website-api.Tests"
 git clone $repo "$work\copy"
 ```
 
@@ -23,7 +23,7 @@ Test-Path "$work\a.trx", "$work\b.trx"
 
 | Result | What it means |
 |---|---|
-| The first command passes | Use `--no-restore`, as the spec shows |
+| The first command passes | Confirm that the fresh copy truly did not contain `obj/` |
 | Only the second passes (expected) | Drop `--no-restore`. Packages come from the local cache. |
 | Both fail offline | Reconnect and run the second again. If it passes, runs need the network, which decision 1 already allows for this task. |
 | No `.trx` where expected | `{report}` needs a folder option as well |

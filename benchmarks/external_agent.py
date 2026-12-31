@@ -17,7 +17,7 @@ import sys
 import time
 
 from agent_harness.unattended import keep_awake
-from agent_harness.workspace import WorkingCopy, check_root, default_root, owner_snapshot, verify_base
+from agent_harness.workspace import WorkingCopy, base_path, check_root, default_root, owner_snapshot, verify_base
 
 from coding_grader import books_store, resume_store
 from external_agents import AGENTS, claude_command, codex_command
@@ -54,7 +54,7 @@ def prompt_for(task, agent: str | None = None, *, windows: bool = os.name == "nt
 def _export(args) -> dict:
     task = TASKS[args.task]
     root = check_root(args.work_root, [args.website])
-    base = root / "base" / task.commit[:12]
+    base = base_path(root, args.website, task)
     verify_base(base, task.commit)
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
     prompt = prompt_for(task, args.agent)
@@ -131,7 +131,7 @@ def grade(args) -> int:
     record = json.loads(meta.read_text(encoding="utf-8"))
     task = TASKS[record["task"]]
     root = check_root(args.work_root, [args.website])
-    base = root / "base" / task.commit[:12]
+    base = base_path(root, args.website, task)
     copy = WorkingCopy(copy_root, base, task.readable, task.writable)
     changed = copy.changed_files()
     target = copy.root / task.writable[0]

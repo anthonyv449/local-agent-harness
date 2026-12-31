@@ -12,6 +12,7 @@ dev = ["pytest", "ruff"]
 
 [project.scripts]
 agent-harness = "agent_harness.__main__:main"
+agent-harness-code = "agent_harness.coding:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

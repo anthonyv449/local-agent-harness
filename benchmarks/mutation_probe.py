@@ -6,26 +6,28 @@ Usage:
 """
 import argparse
 import json
-from pathlib import Path
+import os
 import time
+from pathlib import Path
+
+from coding_tasks import TASKS
 
 from agent_harness import isolation_check
 from agent_harness.commands import exact_name_pattern, run_jest
 from agent_harness.mutation_check import check
-from agent_harness.workspace import WorkingCopy, default_root, verify_base
-
-from coding_tasks import TASKS
+from agent_harness.workspace import WorkingCopy, base_path, default_root, verify_base
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--website", type=Path, default=os.environ.get("LAH_WEBSITE", Path.home() / "Code" / "personal-website"))
     parser.add_argument("--task", choices=tuple(TASKS), required=True)
     parser.add_argument("--test", type=Path, required=True)
     parser.add_argument("--isolation", action="store_true", help="Run the isolation check instead.")
     args = parser.parse_args()
     task = TASKS[args.task]
     root = default_root()
-    base = root / "base" / task.commit[:12]
+    base = base_path(root, args.website, task)
     verify_base(base, task.commit)
     copy = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
     try:

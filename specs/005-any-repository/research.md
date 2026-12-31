@@ -1,6 +1,6 @@
 # Research — Coding tasks on any repository
 
-"Tested" means a throwaway script ran it on Linux on 2026-12-31. None of that code is in this repository. Nothing here has run on Windows or with a live model.
+"Tested" means a throwaway script ran it on Linux on 2026-12-31 unless stated otherwise. Section 8 records the Windows check.
 
 ## 1. Tools behind `execute`
 
@@ -70,12 +70,12 @@ Two traps found:
 
 `jest_config` (`commands.py`, lines 65–75) assumes a `jest.config.js` at the root. Add an optional `config` path to the task file, and stop with a clear message when none exists. Settings kept only in `package.json` are not supported at first.
 
-## 8. .NET, not tested
+## 8. .NET on Windows
 
-**Likely decision** Leave out `--no-restore`, so each run restores from the local package cache. The spec's example would then change.
+2026-12-31, .NET SDK 8.0.407, `personal-website-api` at `e5ab641ca461aff4d019f3d967abd5f69d4da85b`. All commands ran in disposable clones. No network adapter was disabled.
 
-The .NET SDK and NuGet could not be reached from here. Three things need the operator's PC:
+1. `dotnet restore personal-website-api.Tests` succeeded in the base. A fresh clone with `dotnet test personal-website-api.Tests --no-restore` failed with NETSDK1004 (no `obj/project.assets.json`).
+2. With `RestoreSources` set to the local NuGet package cache and `NuGetAudit=false`, `dotnet test` failed in the generated Azure Functions `WorkerExtensions` project (NU1101/NU1102). The initial restore had not downloaded those packages. Retrying online in the partially built tree hit a missing `extensions.json` (MSB4018).
+3. A clean clone using normal package sources passed 23/23. A further clean clone with only the now-warm local package cache also passed 23/23. Both accepted an absolute `trx;LogFileName=...` outside the checkout. A [sanitized TRX](../../tests/dotnet-passed.trx) retains anonymous outcomes and counters, not names, paths or output.
 
-- Whether `--no-restore` can work in a fresh copy. It probably cannot: .NET needs `obj/project.assets.json`, which only a restore creates, and that file records absolute paths, so copying it from the base is risky.
-- Whether a normal restore in the fresh copy succeeds offline from the local package cache, and whether building the Azure Functions project uses the network.
-- Whether `LogFileName` accepts a full path, which `{report}` relies on.
+**Decision for phase 4:** warm the cache with a full build during preparation. Do not use `--no-restore` on a fresh copy. Keep the explicit `unguarded` network designation. Local package sources constrain NuGet, not the whole process; the fully disconnected check remains outstanding.
