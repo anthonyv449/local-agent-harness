@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -53,6 +54,17 @@ class StoreTests(Folder):
         row = store.find(session.id[:5])
         self.assertEqual((row["outcome"], row["passed"], row["event_count"]), ("answer", 1, 3))
         self.assertEqual(json.loads(row["settings"]), {"seconds": 1})
+
+    def test_half_an_emoji_from_a_cut_off_reply_is_saved_and_shown(self):
+        store = self.store()
+        session = store.start(**DETAILS)
+        message = {"role": "assistant", "content": "done \ud83d"}
+        session.message(message)
+        self.assertEqual(store.messages(session.id), [message])
+        shown = subprocess.run([sys.executable, "-m", "agent_harness.sessions", "show", session.id], capture_output=True,
+                               env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "LAH_SESSIONS_DB": str(self.path)})
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn(b"done \\ud83d", shown.stdout)
 
     def test_reasoning_is_never_saved(self):
         store = self.store()
