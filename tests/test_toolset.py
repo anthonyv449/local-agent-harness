@@ -145,3 +145,42 @@ class CodingToolsTests(TestCase):
         with self.assertRaises(OSError):
             tools.execute("run_tests", {})
         self.assertIn("Run run_tests", tools.before_answer().text)
+
+    def test_only_the_latest_passing_full_run_is_kept(self):
+        tools = CodingTools(self.copy, self.tests, keep_last_passing=True, allow_text_edits=True)
+        path = "new.test.js"
+        tools.execute("write_file", {"path": path, "content": "first\r\n"})
+        tools.execute("run_tests", {})
+        tools.execute("write_file", {"path": path, "content": "better\r\n"})
+        tools.execute("run_tests", {})
+        self.assertFalse(tools.restore_last_passing())
+        tools.execute("replace_text", {"path": path, "old_text": "better", "new_text": "untested"})
+        self.assertTrue(tools.restore_last_passing())
+        self.assertEqual((self.copy.root / path).read_bytes(), b"better\r\n")
+        self.assertFalse(CodingTools(self.copy, self.tests, keep_last_passing=True).restore_last_passing())
+
+    def test_auto_checks_ignore_empty_failed_and_timed_out_runs(self):
+        counts = {"numTotalTests": 1, "numPassedTests": 1}
+        results = iter([
+            self.tests(),
+            CommandResult(0, 0, False, "", {"numTotalTests": 0}, {}),
+            CommandResult(0, 0, False, "", {"numTotalTests": 1, "numPassedTests": 0}, {}),
+            CommandResult(0, 0, False, "", {**counts, "numFailedTestSuites": 1}, {}),
+            CommandResult(0, 0, True, "", counts, {}),
+        ])
+        tools = CodingTools(self.copy, lambda: next(results), keep_last_passing=True, check_on_write=True)
+        for content in ("passing", "empty", "skipped", "failed", "timed out"):
+            tools.execute("write_file", {"path": "new.test.js", "content": content})
+        self.assertTrue(tools.restore_last_passing())
+        self.assertEqual(self.copy.writable_content("new.test.js"), "passing")
+
+    def test_no_rollback_without_an_enabled_passing_checkpoint(self):
+        failure = CommandResult(1, 0, False, "FAIL", {"numTotalTests": 1, "numFailedTests": 1}, {})
+        for enabled in (False, True):
+            tools = CodingTools(self.copy, (lambda: failure) if enabled else self.tests,
+                                keep_last_passing=enabled)
+            tools.execute("write_file", {"path": "new.test.js", "content": "first"})
+            tools.execute("run_tests", {})
+            tools.execute("write_file", {"path": "new.test.js", "content": "last"})
+            self.assertFalse(tools.restore_last_passing())
+            self.assertEqual(self.copy.writable_content("new.test.js"), "last")

@@ -156,6 +156,13 @@ class WorkingCopy:
         return text + (f"\n(Limited to {MAX_READ_LINES} lines. Read from line {start + count} for more.)"
                        if capped and len(lines) == count else "")
 
+    def writable_content(self, path: str) -> str | None:
+        """Read an allowed edit exactly, including its line endings, for checkpointing and grading."""
+        target = self._resolve(path, self.writable)
+        if not target.is_file():
+            return None
+        return target.read_bytes().decode("utf-8")
+
     def write(self, args: object) -> dict:
         if not isinstance(args, dict) or set(args) != {"path", "content"} or not isinstance(args["content"], str):
             raise ValueError("invalid_arguments")

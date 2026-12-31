@@ -146,7 +146,13 @@ class CodingRunTests(Folder):
         prepare_base(owner.path, owner.commit, work, install=[FAKE_INSTALL])
         task = SimpleNamespace(id="demo", commit=owner.commit, text="Write the test.", readable=("store.js",),
                                writable=("tests/new.test.js",), test_paths=("tests",))
-        grader = SimpleNamespace(VERSION="demo/1", grade=lambda *a: {"passed": True})
+        self.graded = []
+
+        def grade(base, root, task, content):
+            self.graded.append(content)
+            return {"passed": True}
+
+        grader = SimpleNamespace(VERSION="demo/1", grade=grade)
         model = ScriptedModel(*turns)
         model.options = {"num_ctx": 4096}
         model.verify_local_model = lambda timeout: "digest"
@@ -181,6 +187,29 @@ class CodingRunTests(Folder):
         self.assertIn(row["id"], self.trace)
         for text in ("unique-body", "all finished", "Write the test."):
             self.assertNotIn(text, self.trace)
+
+    def test_timeout_after_a_regression_grades_only_the_checkpoint_and_keeps_the_timeout(self):
+        results = iter([
+            CommandResult(0, 0, False, "PASS", {"numTotalTests": 4, "numPassedTests": 4}, {}),
+            CommandResult(1, 0, False, "FAIL", {"numTotalTests": 5, "numPassedTests": 4, "numFailedTests": 1}, {}),
+        ])
+        broken = call("write_file", path="tests/new.test.js", content="broken-edit")
+        self.run_task(Turn(calls=[self.WRITE]), Turn(calls=[call("run_tests")]),
+                      Turn(calls=[broken]), Turn(calls=[call("run_tests")]), RunError("model_timeout"),
+                      tests=lambda *a, **k: next(results), extra=("--keep-last-passing", "--keep"))
+        self.assertEqual(self.graded, ["test('unique-body', () => {});\n"])
+        (kept,) = (self.folder / "work" / "runs").glob("*/copy/tests/new.test.js")
+        self.assertEqual(kept.read_text(encoding="utf-8"), self.graded[0])
+        store = self.store()
+        (row,) = store.all()
+        self.assertEqual(row["outcome"], "model_timeout")
+        self.assertTrue(json.loads(row["grade"])["checkpoint_restored"])
+        (diff,) = [e["payload"]["text"] for e in store.events(row["id"]) if e["type"] == "diff"]
+        self.assertIn("unique-body", diff)
+        self.assertNotIn("broken-edit", diff)
+        self.assertIn('"checkpoint_restored": true', self.trace)
+        self.assertNotIn("unique-body", self.trace)
+        self.assertNotIn("broken-edit", self.trace)
 
     def test_a_model_failure_and_a_crash_are_recorded(self):
         def broken(*args, **kwargs):

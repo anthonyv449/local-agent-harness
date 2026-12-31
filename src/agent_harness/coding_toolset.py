@@ -45,11 +45,16 @@ class CodingTools:
         allow_text_edits: bool = False, check_on_write: bool = False, module_hints: bool = False,
         read_imports: bool = False, edit_limit: bool = False, test_guidance: bool = False,
         mutation_check: bool = False, isolation_check: bool = False,
+        keep_last_passing: bool = False,
         run_single: Callable[[str], CommandResult] | None = None,
     ):
         if isolation_check and run_single is None:
             raise ValueError("The isolation check needs a single-test runner.")
+        if keep_last_passing and len(workspace.writable) != 1:
+            raise ValueError("A passing checkpoint requires exactly one writable test file.")
         self.workspace = workspace
+        self.keep_last_passing = keep_last_passing
+        self._last_passing: str | None = None
         self.run_tests = run_tests
         self.run_single = run_single
         self.allow_text_edits = allow_text_edits
@@ -174,10 +179,19 @@ class CodingTools:
 
     def _test(self) -> tuple[CommandResult, str]:
         """Run the task's tests and remember the result. Also returns any missing-module hint."""
+        # Only full runs reach here, never a single-test rerun or a mutation probe.
+        # Snapshot before Jest runs: test code can change its own file.
+        candidate = None
+        if self.keep_last_passing and self._writes:
+            candidate = self.workspace.writable_content(self.workspace.writable[0])
         outcome = self.run_tests()
         self._tested_since_write = True
         self._last_tests_passed = (not outcome.timed_out and outcome.exit_code == 0
                                    and outcome.counts.get("numTotalTests", 0) > 0)
+        if (candidate is not None and self._last_tests_passed
+                and outcome.counts.get("numPassedTests", 0) > 0
+                and not outcome.counts.get("numFailedTests") and not outcome.counts.get("numFailedTestSuites")):
+            self._last_passing = candidate
         self._last_test_error = module_note = ""
         if not self._last_tests_passed:
             # The first error line, and with module_hints the allowed files named like a missing module.
@@ -186,6 +200,16 @@ class CodingTools:
                 module_note = module_hint(error, self.workspace.readable + self.workspace.writable)
             self._last_test_error = f"{error} {module_note}".strip()
         return outcome, module_note
+
+    def restore_last_passing(self) -> bool:
+        """Select the last verified edit once the model is done, before any hidden grading."""
+        if self._last_passing is None:
+            return False
+        path = self.workspace.writable[0]
+        if self.workspace.writable_content(path) == self._last_passing:
+            return False
+        self.workspace.write({"path": path, "content": self._last_passing})
+        return True
 
     def _run_tests(self, args) -> tuple[str, dict, str]:
         if args != {}:

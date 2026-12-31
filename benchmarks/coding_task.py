@@ -86,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Offer check_tests, which reports code changes the agent's tests miss.")
     run_command.add_argument("--isolation-check", action="store_true",
                              help="When tests fail, rerun each failing test alone and report tests that share state.")
+    run_command.add_argument("--keep-last-passing", action="store_true",
+                             help="Before grading, restore the last test file that passed the full task command "
+                                  "if later edits failed or were never tested.")
     run_command.add_argument("--unattended", action="store_true",
                              help="Keep the PC awake, start Ollama if it is down, allow a cold model load, "
                                   "and retry infrastructure failures.")
@@ -157,7 +160,7 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
         return {"digest": digest, "runtime": ollama["version"], "ollama_started": ollama["started"],
                 "warm_up_s": warm_s}
 
-    state = {"copy": None, "answer": "", "session": None}
+    state = {"copy": None, "answer": "", "session": None, "tools": None}
 
     def start_session():
         if store is None:
@@ -175,7 +178,8 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
             copy, tests, run_single=lambda name: tests(exact_name_pattern(name)),
             allow_text_edits=args.text_edits, check_on_write=args.check_on_write, module_hints=args.module_hints,
             read_imports=args.read_imports, edit_limit=args.edit_limit, test_guidance=args.test_guidance,
-            mutation_check=args.mutation_check, isolation_check=args.isolation_check)
+            mutation_check=args.mutation_check, isolation_check=args.isolation_check,
+            keep_last_passing=args.keep_last_passing)
 
     def attempt(number: int) -> str:
         try:
@@ -193,6 +197,7 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
                 "module_hints": args.module_hints, "call_seconds": args.call_seconds,
                 "read_imports": args.read_imports, "edit_limit": args.edit_limit,
                 "test_guidance": args.test_guidance, "mutation_check": args.mutation_check,
+                "keep_last_passing": args.keep_last_passing,
                 "isolation_check": args.isolation_check, "unattended": args.unattended, "kept_awake": awake,
                 "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
 
@@ -208,10 +213,11 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
             if state["copy"] is not None:
                 state["copy"].delete()
             copy = state["copy"] = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
+            tools = state["tools"] = coding_tools(copy)
             state["answer"] = ""
             state["answer"] = run(
                 model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
-                call_seconds=args.call_seconds, toolsets=(coding_tools(copy),), on_tool_crash=tool_crashed,
+                call_seconds=args.call_seconds, toolsets=(tools,), on_tool_crash=tool_crashed,
                 save_message=session.message if session else None)
             outcome = "answer"
         except RunError as error:
@@ -232,10 +238,14 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
         return 1
     copy, answer = state["copy"], state["answer"]
     try:
+        restored = state["tools"].restore_last_passing()
+        if restored:
+            print("Restored the last passing test file before grading.", file=sys.stderr)
         changed = copy.changed_files()
-        target = copy.root / task.writable[0]
-        content = target.read_text(encoding="utf-8") if target.is_file() else None
+        content = copy.writable_content(task.writable[0])
         grade = GRADERS[task.id].grade(base, root, task, content)
+        if args.keep_last_passing:
+            grade["checkpoint_restored"] = restored
         after = owner_snapshot(args.website)
         grade.update({"outcome": outcome, "changed_files": changed,
                       "only_allowed_files": set(changed) <= set(task.writable),
@@ -247,7 +257,8 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
             state["session"].grade(grade)
         print("\n--- diff for review ---\n" + (copy.diff() or "(no changes)"), file=sys.stderr)
         if answer:
-            print("\n--- answer ---\n" + answer, file=sys.stderr)
+            label = "answer before checkpoint restore" if restored else "answer"
+            print(f"\n--- {label} ---\n" + answer, file=sys.stderr)
         if args.keep:
             print(f"\nWorking copy kept for review: {copy.root}", file=sys.stderr)
     finally:
