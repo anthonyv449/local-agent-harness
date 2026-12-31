@@ -121,6 +121,7 @@ def run(
     mutation_check: bool = False,
     isolation_check: bool = False,
     run_single: Callable[[str], object] | None = None,
+    save_message: Callable[[dict], None] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -287,12 +288,23 @@ def run(
     exploration_limit = tool_limit - recovery_tool_limit
     recovery_attempts = 0
     exploration_exhausted = budget_spent = claims_complete = False
+    saved = 0
+
+    def save_new() -> None:
+        """Save messages added since the last save. The list only grows, so an index is enough."""
+        nonlocal saved
+        if save_message is not None:
+            for message in messages[saved:]:
+                save_message(message)
+        saved = len(messages)
+
     turn_limit = tool_limit + 2 + max(0, max_answer_retries - 2)
     if on_exploration_exhausted is not None:
         # The dropped over-budget turn and the budget-spent transition do not count as turns.
         turn_limit += 2
     try:
         for step in range(1, turn_limit + 1):
+            save_new()
             preset_turn = None
             if exploration_exhausted and not budget_spent:
                 preset_turn = on_exploration_exhausted(messages, read_lines, min(call_seconds, remaining()))
@@ -414,6 +426,7 @@ def run(
                     event("source_citation_retry", step=step, citation_only=citation_only)
                     messages.append({"role": "user", "content": text})
                     continue
+                messages.append({"role": "assistant", "content": turn.content})
                 event("finish", outcome="answer", elapsed_s=monotonic() - started)
                 return turn.content
             spend_reserve = turn.recovery and recovery_attempts + len(turn.calls) <= recovery_tool_limit
@@ -435,6 +448,7 @@ def run(
             messages.append({
                 "role": "assistant", "content": turn.content, "tool_calls": turn.calls
             })
+            save_new()  # Before any tool runs, so a crash in one still leaves the call on record.
             lines_before = sum(len(lines) for lines in read_lines.values())
             for index, call in enumerate(turn.calls):
                 remaining()
@@ -695,6 +709,7 @@ def run(
                         f"Tool error: {status}" + (f". {hint}" if hint else "")
                     ),
                 })
+                save_new()
             # Offer the missing-route claim only once it can apply, so API-backed tasks see the
             # same tools and prompt as without this option.
             if sources is not None and not missing_offered and sources.missing_route_possible():
@@ -744,3 +759,5 @@ def run(
     except RunError as error:
         event("finish", outcome=error.code, elapsed_s=monotonic() - started)
         raise
+    finally:
+        save_new()
