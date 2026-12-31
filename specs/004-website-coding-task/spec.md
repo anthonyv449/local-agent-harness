@@ -113,7 +113,7 @@ Two tasks: `books-store-test` and a held-out `resume-store-test` added after the
 
 | Criterion | Status |
 |---|---|
-| SC-001 | Met on the held-out Resume task (passes the grader repeatedly). Not met on Books: 5 of 6 mutants at best ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6)). Existing suites unchanged and every change inside the allowlist in every run. |
+| SC-001 | Met on the held-out Resume task (passes the grader repeatedly). Not met on Books: 5 of 6 mutants at best ([issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6); the agent's check now reports the missed case, T030, but no model run has confirmed a better score). Existing suites unchanged and every change inside the allowlist in every run. |
 | SC-002 | Met. Offline tests cover the refusals; the owner's checkout was unchanged in every live run. |
 | SC-003 | Met. Repeat runs give the same outcome per setting (Resume `normal` 3 of 3 with a byte-identical test; Books `isolated` 5 of 6 three times). Some runs still differ at temperature 0 with a fixed seed, probably because Ollama's batching and CPU offload are not bit-exact; the differences are recorded. |
 | SC-004 | Task, commit and grader are ready. Packaging for external agents moved to [issue #5](https://github.com/anthonyv449/local-agent-harness/issues/5), together with the planned comparison using Amazon Ergo. |

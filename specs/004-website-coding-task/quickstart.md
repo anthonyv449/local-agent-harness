@@ -43,7 +43,7 @@ Several runs in a row: `benchmarks\run_matrix.ps1 -Model qwen3-coder:30b -Preset
 
 ## Test-strength checks
 
-- `--mutation-check` offers `check_tests`: small generic changes to the functions the tests call, reporting the ones no test noticed.
+- `--mutation-check` offers `check_tests`: small generic changes to the functions the tests call (remove a call, negate a condition, change a literal, leave out one property of an object passed to a call), at most 20 per check, reporting the ones no test noticed and how many were not tried.
 - `--isolation-check`: when tests fail, each failing test is rerun alone; tests that pass alone but fail together are named as sharing state.
 - `--preset isolated` turns on both, with the `auto` limits and unattended safeguards.
 - By hand: `python benchmarks/mutation_probe.py --task books-store-test --test <file> [--isolation]`.
