@@ -36,6 +36,8 @@ Two traps found:
 - Without a temporary object folder, `git add -N` writes an object into the base repository.
 - A linked `node_modules` is reported as a new file, because the ignore rule `node_modules/` matches only real folders. Junctions on Windows still need checking.
 
+**Windows, 2026-12-31.** Phase 3 keeps a disposable index and object folder, skips linked folders while walking the copy, and reads ignore rules from the pinned `.gitignore` files. New base clones copy the owner's `core.autocrlf`. Offline tests changed an existing file and added a new one, then ran `git apply --check` with `core.autocrlf` true and false. Both settings accepted the patch after a clean checkout. The compare left the base object count and status unchanged.
+
 **Rejected** Fixing the current `difflib` diff. It would mean rebuilding Git's rules for newlines, ignored files, and new files.
 
 ## 3. Test reports

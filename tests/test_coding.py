@@ -8,8 +8,9 @@ from unittest import TestCase, skipUnless
 
 from agent_harness.coding_toolset import TEST_GUIDANCE, CodingTools
 from agent_harness.commands import GUARD, jest_config
+from agent_harness.file_boundary import MAX_WRITE
 from agent_harness.workspace import (
-    MAX_WRITE, WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
+    WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))

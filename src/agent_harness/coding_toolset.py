@@ -86,8 +86,11 @@ class CodingTools:
 
     def instructions(self) -> str:
         files, edits = self.workspace, self.allow_text_edits
+        readable = ", ".join(files.readable + files.writable)
+        if len(readable) > 1600 and files.patterns:
+            readable = "matching text files at the pinned commit: " + ", ".join(files.patterns + files.writable)
         return (
-            " You can read these files with read_file: " + ", ".join(files.readable + files.writable)
+            " You can read these files with read_file: " + readable
             + ". You can write only these with write_file: " + ", ".join(files.writable)
             + ". run_tests runs the task's tests. Run it after your last write, before answering."
             + (" Use replace_text for small fixes instead of rewriting the whole file." if edits else "")
@@ -208,7 +211,7 @@ class CodingTools:
         path = self.workspace.writable[0]
         if self.workspace.writable_content(path) == self._last_passing:
             return False
-        self.workspace.write({"path": path, "content": self._last_passing})
+        self.workspace.restore_checkpoint(path, self._last_passing)
         return True
 
     def _run_tests(self, args) -> tuple[str, dict, str]:
