@@ -2,7 +2,7 @@
 
 **Feature Branch** `005-any-repository`  
 **Created** 2026-12-22  
-**Status** Ready for planning. The owner accepted all eight recommended answers on 2026-12-22. See Decisions.  
+**Status** Planned 2026-12-31 in [plan.md](plan.md). The owner accepted decisions 1–8 on 2026-12-22 and added decision 9 on 2026-12-31.  
 **Roadmap** Finishes the milestone 4 coding pilot by making it general. The milestone 5 comparison with external agents can then use tasks from more than one repository.
 
 **Input** Run the harness on any local Git repository with one command. The operator describes the task in a file instead of editing Python, and every spec 004 boundary still holds.
@@ -88,6 +88,20 @@ The operator can tell a change that passed an independent check from one that on
 1. **Given** a task with no acceptance check, **When** its tests pass, **Then** the outcome is `unverified`, never `passed`.
 2. **Given** a test command that cannot start or runs no tests on the unchanged copy, **When** a run begins, **Then** it stops as `environment_error` without calling the model.
 3. **Given** tests that already failed before the run, **When** the run ends, **Then** they are reported separately and only new failures count against the agent.
+
+### User Story 5 — Add a kind of tool without changing the loop (Priority P2)
+
+Tools sit behind one interface. The loop asks a toolset to run a call and gets a result back, without knowing what the tool does.
+
+**Why this priority** Search and new test runners would otherwise add more branches to a loop that already handles 13 tools inline. It also lets a later agent, not only a coding one, reuse the loop with its own tools.
+
+**Independent Test** Give the loop a small toolset that has nothing to do with code and complete a run with it, changing nothing in `runtime.py`.
+
+**Acceptance Scenarios**
+
+1. **Given** the same scripted run, **When** the coding tools move behind the interface, **Then** the model is sent the same messages and tool schemas, and the trace is the same.
+2. **Given** a tool that raises an unexpected error, **When** the agent calls it, **Then** the agent is told the tool failed and can continue.
+3. **Given** two tool crashes in a row, **When** the second happens, **Then** the run stops as `environment_error`, not as a model failure.
 
 ### Edge Cases
 
@@ -205,6 +219,11 @@ python -m agent_harness.coding run --repo <checkout> --task <task file> --preset
 - **FR-022** Record the task ID, a hash of the task file, the commit, file counts, runner, network status, model identity, limits, outcome, and timing. As in spec 004, do not store task text, file contents, test output, or model text.
 - **FR-023** Use only approved local models through the existing loopback connection.
 
+**Tool interface**
+
+- **FR-024** Put the coding and search tools behind one interface: the toolset lists its schemas, runs a call by name, and returns a result. Each toolset keeps its own permission checks and state. The loop keeps the conversation, budgets, deadlines, trace, and saved messages.
+- **FR-025** Turn an unexpected tool error into a result the agent can see. Record only the error's type, because its message can hold file contents. Stop after two in a row as `environment_error`. Never rerun such a run automatically.
+
 ### Key Entities
 
 - **Task file** The operator's description of one task and the only source of its permissions.
@@ -223,9 +242,11 @@ python -m agent_harness.coding run --repo <checkout> --task <task file> --preset
 
 SC-002 measures whether the harness works on a new repository, not whether the model solves the task. A `failed` outcome with a sound run still meets it.
 
+- **SC-006** Moving the coding tools behind the interface changes nothing the model sees in scripted runs, and a toolset unrelated to code completes a run with no change to the loop.
+
 ## Decisions
 
-Accepted by the owner on 2026-12-22. Decisions 1 to 3 shape the build the most.
+Decisions 1 to 8 were accepted by the owner on 2026-12-22, and decision 9 on 2026-12-31. Decisions 1 to 3 shape the build the most.
 
 | # | Question | Decision | Why, and what it costs |
 |---|---|---|---|
@@ -237,6 +258,7 @@ Accepted by the owner on 2026-12-22. Decisions 1 to 3 shape the build the most.
 | 6 | Must a task file name a commit? | No, but `prepare` always records one. Benchmark tasks must name it. | Everyday use stays easy and comparisons stay pinned. |
 | 7 | How much of issue #4 belongs here? | The split and general search. No new stack profiles. | Coding tasks need to find code, not trace routes. Write a second profile when a tracing task needs one. |
 | 8 | What is the command called? | `python -m agent_harness.coding`, also installed as `agent-harness-code`. | `agent-harness` already treats its first argument as a fixture question, so a subcommand there would be ambiguous. |
+| 9 | Do tools move out of the loop now? | Yes, for coding and search tools. | New tools stop growing the loop, a tool crash no longer ends the run, and other agents can reuse the loop. Fixture and tracing tools stay where they are, because specs 001–003 are finished and depend on their exact behavior. |
 
 ## Scope
 
@@ -251,7 +273,8 @@ Out of scope: cloud models, cloning from a URL, operating-system sandboxing, new
 - `qwen3-coder:30b` with the `isolated` preset stays the starting point. Its results come from Jest tasks and may not carry over to other languages.
 - Restored .NET packages can be reused in a fresh copy without the network. This is untested and should be the first thing planning checks, because decision 3 depends on it.
 - The `harness-comparison` branch and the fix for [issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6) land separately. Implementation starts from `main` after them and keeps `TASKS` importable from `coding_tasks.py`, which the comparison tools use.
-- No constitution change is needed. Principle III applies as written: operator-approved inputs, isolated copies, local inference, and explicit approval to publish.
+- Runs save their conversation as [spec 006](https://github.com/anthonyv449/local-agent-harness/pull/10) describes. FR-022 limits the trace, not the saved session.
+- No further constitution change is needed. Principle III applies as written: operator-approved inputs, isolated copies, local inference, and explicit approval to publish.
 
 ## Evidence history
 
