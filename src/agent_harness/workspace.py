@@ -228,8 +228,8 @@ class WorkingCopy:
         chunks = []
         for relative in self.changed_files():
             original = self.base / relative
-            before = original.read_text(encoding="utf-8").splitlines(True) if original.is_file() else []
-            after = (self.root / relative).read_text(encoding="utf-8").splitlines(True)
+            before = original.read_text(encoding="utf-8", errors="replace").splitlines(True) if original.is_file() else []
+            after = (self.root / relative).read_text(encoding="utf-8", errors="replace").splitlines(True)
             chunks.extend(difflib.unified_diff(before, after, f"a/{relative}", f"b/{relative}"))
         return "".join(chunks)
 
