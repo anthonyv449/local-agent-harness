@@ -17,7 +17,9 @@ from pathlib import Path
 
 from agent_harness.coding_toolset import CodingTools
 from agent_harness.commands import exact_name_pattern, run_jest
+from agent_harness.file_boundary import MAX_FILE, MAX_WRITE
 from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
+from agent_harness.patches import Changes
 from agent_harness.runtime import RunError, run
 from agent_harness.sessions import SessionStore, default_path
 from agent_harness.task_file import load_task
@@ -79,6 +81,7 @@ def build_parser(tasks=None) -> argparse.ArgumentParser:
     run_command.add_argument("--seconds", type=float, default=300)
     run_command.add_argument("--test-timeout", type=float)
     run_command.add_argument("--trace-out", type=Path)
+    run_command.add_argument("--patch-out", type=Path, help="Export a Git-checked patch outside the checkout.")
     run_command.add_argument("--keep", action="store_true")
     run_command.add_argument("--text-edits", action="store_true")
     run_command.add_argument("--check-on-write", action="store_true")
@@ -155,10 +158,15 @@ def execute(args, task, grader=None) -> int:
         print(json.dumps({"event": "prepared", "base": str(base), "commit": task.commit}))
         return 0
 
-    if args.trace_out and (args.trace_out.resolve().is_relative_to(repo)
-                           or args.trace_out.resolve() == Path(args.task).resolve()
-                           or args.trace_out.resolve().is_relative_to(root)):
-        raise ValueError("Trace must be outside the target checkout and work root, separate from the task")
+    outputs = [path.resolve() for path in (args.trace_out, args.patch_out) if path]
+    if len(set(outputs)) != len(outputs):
+        raise ValueError("Trace and patch must be different files")
+    for path in outputs:
+        if (path.is_relative_to(repo) or path.is_relative_to(root) or path == Path(args.task).resolve()
+                or (path.exists() and path.stat().st_nlink > 1)):
+            raise ValueError("Output must be outside the target checkout and work root, separate from the task")
+    if args.patch_out and (args.patch_out.exists() or args.patch_out.is_symlink()):
+        raise ValueError("Patch destination already exists")
     if args.keep_last_passing and len(task.writable) != 1:
         raise ValueError("--keep-last-passing requires one writable test file")
     if args.test_timeout is None:
@@ -279,6 +287,7 @@ def _run_task(args, task, root, record, awake, before, base, store, grader) -> i
                 "deadline_s": args.seconds, "test_timeout_s": args.test_timeout, "readable": list(task.readable),
                 "writable": list(task.writable), "grader": version,
                 "task_hash": task.digest, "runner": "jest", "network": "guarded",
+                "max_file_bytes": MAX_FILE, "max_edit_bytes": MAX_WRITE,
                 "text_edits": args.text_edits, "check_on_write": args.check_on_write,
                 "module_hints": args.module_hints, "call_seconds": args.call_seconds,
                 "read_imports": args.read_imports, "edit_limit": args.edit_limit,
@@ -299,6 +308,7 @@ def _run_task(args, task, root, record, awake, before, base, store, grader) -> i
             if state["copy"] is not None:
                 state["copy"].delete()
             copy = state["copy"] = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
+            record({"event": "files", **copy.selection.counts(), "omitted_files": copy.omitted})
             tools = state["tools"] = coding_tools(copy)
             state["answer"] = ""
             state["answer"] = run(
@@ -332,7 +342,12 @@ def _run_task(args, task, root, record, awake, before, base, store, grader) -> i
             grade = grader.grade(base, root, task, copy.writable_content(task.writable[0]))
         else:
             grade = _jest_result(copy, task, args.test_timeout, baseline)
-        changed = copy.changed_files()
+        try:
+            changes = copy.changes()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # A compare that cannot finish is a broken boundary, not a successful patch.
+            changes = Changes(["."], 0, b"")
+        changed = changes.paths
         if args.keep_last_passing:
             grade["checkpoint_restored"] = restored
         after = owner_snapshot(args.repo)
@@ -341,7 +356,7 @@ def _run_task(args, task, root, record, awake, before, base, store, grader) -> i
             base_ok = True
         except (OSError, ValueError, subprocess.SubprocessError):
             base_ok = False
-        grade.update({"outcome": outcome, "changed_files": changed,
+        grade.update({"outcome": outcome, "changed_files": changed, "ignored_files": changes.ignored,
                       "base_unchanged": base_ok, "omitted_files": copy.omitted, "network": "guarded",
                       "only_allowed_files": set(changed) <= set(task.writable),
                       "owner_checkout_unchanged": after == before})
@@ -355,12 +370,18 @@ def _run_task(args, task, root, record, awake, before, base, store, grader) -> i
                 grade["outcome"] = "unverified"
             else:
                 grade["outcome"] = "failed"
+        if args.patch_out:
+            grade["patch_written"] = bool(safe and changes.patch)
+            if grade["patch_written"]:
+                with args.patch_out.open("xb") as output:
+                    output.write(changes.patch)
         record({"event": "grade", **grade})
-        diff = copy.diff()
+        diff = changes.patch.decode("utf-8", errors="replace") if safe else ""
         if state["session"] is not None:
             state["session"].append("diff", {"text": diff})
             state["session"].grade(grade)
-        print("\n--- diff for review ---\n" + (diff or "(no changes)"), file=sys.stderr)
+        empty = "(no changes)" if safe else "(patch withheld: boundary check failed)"
+        print("\n--- diff for review ---\n" + (diff or empty), file=sys.stderr)
         if answer:
             label = "answer before checkpoint restore" if restored else "answer"
             print(f"\n--- {label} ---\n" + answer, file=sys.stderr)

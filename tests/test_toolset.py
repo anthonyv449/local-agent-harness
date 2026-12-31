@@ -125,9 +125,11 @@ class CodingToolsTests(TestCase):
 
     def test_refusals_are_codes_and_broken_tools_raise(self):
         tools = CodingTools(self.copy, self.tests)
-        (self.copy.root / "a.js").write_bytes(b"\xff\xfea\x00")
+        (self.copy.root / "a.js").write_bytes(b"\xff\xfea")
         read = {"path": "a.js", "start_line": 1, "line_count": 1}
         self.assertEqual(tools.execute("read_file", read).status, "not_utf8")
+        (self.copy.root / "a.js").write_bytes(b"a\x00b")
+        self.assertEqual(tools.execute("read_file", read).status, "binary_file")
         self.assertEqual(tools.execute("read_file", {**read, "path": "../a.js"}).status, "path_not_allowed")
         self.assertEqual(tools.execute("write_file", {"path": "new.test.js", "content": "\ud83d"}).status, "not_utf8")
         # A file locked by another program and a broken test report are failures, not refusals.

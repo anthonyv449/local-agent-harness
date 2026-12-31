@@ -27,3 +27,11 @@ Tasks for a later phase are added when it starts.
 - [x] T013 Pin the prepared commit; key bases by checkout, commit, commands and linked folders. Check manifests, dependency changes, and owner status.
 - [x] T014 Provide `python -m agent_harness.coding` and `agent-harness-code`. Support guarded Jest, the original presets and limits, optional checkpoints, saved sessions, and `unverified` without a grader.
 - [x] T015 Exercise a new fixture repository with a scripted model. A separate scripted smoke run on the pinned website passed the new test with no new suite failures, left owner and base unchanged and exited 3 (`unverified`). Two existing suites were already failing. This is not a live model score.
+
+## Phase 3 — Boundary (US2, FR-008 to FR-011, FR-017)
+
+- [x] T016 Resolve `files.read` patterns at the pinned commit. Keep writes exact. Skip and count binary, too large, and non-UTF-8 files.
+- [x] T017 Refuse `.git`, dependency folders, and common secret files even when a pattern matches. Omit tracked secrets from copies and report a count.
+- [x] T018 Limit an edit by the changed region, with a recorded 1 MiB file cap. A small change in a file larger than 16 KiB is allowed.
+- [x] T019 Compare the run with Git using a temporary index and object store. Ignore files covered by the pinned `.gitignore`, withhold the patch when the write list is broken, and copy the owner's `core.autocrlf` into new base clones.
+- [x] T020 Add `--patch-out` and offline tests for patterns, secrets, edit size, ignored files, and `git apply --check` with `core.autocrlf` on and off.

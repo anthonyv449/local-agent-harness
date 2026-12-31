@@ -65,7 +65,7 @@ class TaskFileTests(TestCase):
 
     def test_refuse_paths_before_any_copy_or_model_call(self):
         for name in ("../test", "/test", "C:/test", "C:test", "a\\b", "a/./b", "a//b",
-                     ".GIT/config", ".git /HEAD", "CON", "test:stream", "tests/*.js",
+                     ".GIT/config", ".git /HEAD", "CON", "test:stream", "src/**js",
                      ".env.local", "local.settings.json", "keys/file.pem", "LIBS/a", "node_modules/jest"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.file.write_text(TASK.replace('"store.js"', json.dumps(name)), encoding="utf-8")
@@ -73,6 +73,14 @@ class TaskFileTests(TestCase):
         with patch.object(coding, "execute") as execute, redirect_stderr(io.StringIO()):
             self.assertEqual(coding.main(["run", "--task", str(self.file), "--repo", str(self.root / "repo")]), 2)
             execute.assert_not_called()
+        self.file.write_text(TASK.replace('"store.js"', '"tests/*.js"'), encoding="utf-8")
+        self.assertEqual(load_task(self.file).readable, ("tests/*.js",))
+        self.file.write_text(TASK.replace('"store.js"', '"src/**/*.js"'), encoding="utf-8")
+        self.assertEqual(load_task(self.file).readable, ("src/**/*.js",))
+        with self.assertRaises(ValueError):
+            self.file.write_text(TASK.replace('write = ["tests/new.test.js"]', 'write = ["tests/*.js"]'),
+                                 encoding="utf-8")
+            load_task(self.file)
 
     def test_task_must_live_outside_target(self):
         with self.assertRaisesRegex(ValueError, "outside"):

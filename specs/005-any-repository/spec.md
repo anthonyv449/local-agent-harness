@@ -2,7 +2,7 @@
 
 **Feature Branch** `005-any-repository`  
 **Created** 2026-12-22  
-**Status** Phase 1 measured on Windows. Phase 2 implements task files and the shared Jest command for exact paths. See [tasks.md](tasks.md) for verification and remaining work.
+**Status** Phase 1 measured on Windows. Phases 2 and 3 implement task files, the shared Jest command, and the file boundary. See [tasks.md](tasks.md) for verification and remaining work.
 **Roadmap** Finishes the milestone 4 coding pilot by making it general. The milestone 5 comparison with external agents can then use tasks from more than one repository.
 
 **Input** Run the harness on any local Git repository with one command. The operator describes the task in a file instead of editing Python, and every spec 004 boundary still holds.

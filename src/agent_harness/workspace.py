@@ -4,7 +4,6 @@ The owner's checkout is only read: a base copy is cloned from it once per pinned
 each run gets a fresh copy of the base's tracked files. git worktree is not used because it
 writes into the owner's .git folder.
 """
-import difflib
 import hashlib
 import json
 import os
@@ -17,9 +16,10 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from .task_file import secret_path
+from .file_boundary import Selection, edit_bytes, read_text, select_files
+from .patches import Changes, compare
+from .task_file import protected_path, secret_path
 
-MAX_WRITE = 16 * 1024
 MAX_READ_LINES = 80
 # Relative module specifiers in import/export-from, require() and dynamic import().
 _RELATIVE_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.{1,2}/[^'"]+)['"]""")
@@ -91,6 +91,15 @@ def _locks(base: Path) -> dict:
             if (base / name).is_file()}
 
 
+def _match_autocrlf(source: Path, base: Path) -> None:
+    """Keep the clone's checkout conversion the same as the owner's, so patches apply there."""
+    result = subprocess.run(["git", "-C", str(source), "config", "--get", "core.autocrlf"],
+                            check=False, capture_output=True, encoding="utf-8", timeout=30)
+    value = result.stdout.strip()
+    if result.returncode == 0 and value:
+        _git("config", "core.autocrlf", value, cwd=base)
+
+
 def prepare_base(source: Path, commit: str, root: Path, *, install, links=("node_modules",)) -> Path:
     """Clone the owner's checkout at a pinned commit and run its preparation commands once.
 
@@ -105,6 +114,7 @@ def prepare_base(source: Path, commit: str, root: Path, *, install, links=("node
         subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", str(source.resolve()), str(base)], check=True,
                        capture_output=True, timeout=600)
         try:
+            _match_autocrlf(source, base)
             _git("checkout", "--quiet", "--detach", commit, cwd=base)
             for command in install or ():
                 print("prepare:", json.dumps(command), file=sys.stderr, flush=True)
@@ -149,6 +159,8 @@ class WorkingCopy:
     writable: tuple[str, ...]
     links: tuple[str, ...] = ("node_modules",)
     omitted: int = 0
+    selection: Selection | None = None
+    patterns: tuple[str, ...] = ()
 
     @classmethod
     def create(cls, base: Path, root: Path, *, readable: tuple[str, ...], writable: tuple[str, ...]):
@@ -158,11 +170,10 @@ class WorkingCopy:
         path.mkdir(parents=True)
         (run / "meta").mkdir()
         links = tuple(json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))["identity"]["links"])
-        copy = cls(path, base, readable, writable, links)
+        copy = cls(path, base, (), writable, links, patterns=readable)
         try:
-            for name in _git("ls-files", "-z", cwd=base).split("\0"):
-                if not name:
-                    continue
+            tracked = _git("ls-files", "-z", cwd=base).split("\0")[:-1]
+            for name in tracked:
                 if secret_path(name):
                     copy.omitted += 1
                     continue
@@ -174,6 +185,8 @@ class WorkingCopy:
                 destination = path / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
+            copy.selection = select_files(base, tracked, readable, links)
+            copy.readable = copy.selection.paths
             for link in links:
                 (path / link).parent.mkdir(parents=True, exist_ok=True)
                 _link_directory(base / link, path / link)
@@ -190,13 +203,13 @@ class WorkingCopy:
         if not isinstance(relative, str) or not relative or "\\" in relative:
             raise PermissionError("path_not_allowed")
         pure = PurePosixPath(relative)
-        if pure.is_absolute() or ".." in pure.parts or str(pure) not in allowed:
+        if pure.is_absolute() or ".." in pure.parts or str(pure) != relative or relative not in allowed:
             raise PermissionError("path_not_allowed")
         target = self.root.joinpath(*pure.parts)
         # Resolve links so a planted link cannot point outside the working copy.
         real = Path(os.path.realpath(target))
-        if (self.root.resolve() not in real.parents or real != target.absolute() or secret_path(relative)
-                or "node_modules" in pure.parts or any(pure.is_relative_to(link) for link in self.links)):
+        if (self.root.resolve() not in real.parents or real != target.absolute()
+                or protected_path(relative, self.links) or (target.is_file() and target.stat().st_nlink > 1)):
             raise PermissionError("path_not_allowed")
         return target
 
@@ -212,7 +225,7 @@ class WorkingCopy:
         target = self._resolve(args["path"], self.readable + self.writable)
         if not target.is_file():
             return "File does not exist yet."
-        lines = target.read_text(encoding="utf-8-sig").splitlines()[start - 1:start - 1 + count]
+        lines = read_text(target).removeprefix("\ufeff").splitlines()[start - 1:start - 1 + count]
         text = "\n".join(f"{args['path']}:{n}: {line[:240]}" for n, line in enumerate(lines, start)) \
             or "No lines in range."
         return text + (f"\n(Limited to {MAX_READ_LINES} lines. Read from line {start + count} for more.)"
@@ -223,25 +236,29 @@ class WorkingCopy:
         target = self._resolve(path, self.writable)
         if not target.is_file():
             return None
-        return target.read_bytes().decode("utf-8")
+        return read_text(target)
 
     def write(self, args: object) -> dict:
         if not isinstance(args, dict) or set(args) != {"path", "content"} or not isinstance(args["content"], str):
             raise ValueError("invalid_arguments")
-        data = args["content"].encode("utf-8")
-        if len(data) > MAX_WRITE:
-            raise ValueError("content_too_large")
         target = self._resolve(args["path"], self.writable)
+        data = edit_bytes(read_text(target) if target.exists() else "", args["content"])
         target.parent.mkdir(parents=True, exist_ok=True)
         if Path(os.path.realpath(target.parent)) != target.parent.resolve():
             raise PermissionError("path_not_allowed")
         target.write_bytes(data)
         return {"path": args["path"], "bytes": len(data), "lines": len(args["content"].splitlines())}
 
+    def restore_checkpoint(self, path: str, content: str) -> None:
+        # The full snapshot already passed the edit limits, possibly across several edits.
+        target = self._resolve(path, self.writable)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode("utf-8"))
+
     def imports_of(self, path: str) -> list[str]:
         """Allowed files that a file's relative imports resolve to, in import order."""
         target = self._resolve(path, self.readable + self.writable)
-        text = target.read_text(encoding="utf-8") if target.is_file() else ""
+        text = read_text(target) if target.is_file() else ""
         allowed = set(self.readable + self.writable)
         folder = posixpath.dirname(path)
         found: list[str] = []
@@ -267,53 +284,31 @@ class WorkingCopy:
         target = self._resolve(args["path"], self.writable)
         if not target.is_file():
             raise ValueError("file_missing")
-        text = target.read_text(encoding="utf-8")
-        count = text.count(args["old_text"])
+        text = read_text(target)
+        old, new = args["old_text"], args["new_text"]
+        if "\r\n" in text and "\n" not in text.replace("\r\n", ""):
+            old = old.replace("\r\n", "\n").replace("\n", "\r\n")
+            new = new.replace("\r\n", "\n").replace("\n", "\r\n")
+        if old == new:
+            raise ValueError("no_change")
+        count = text.count(old)
         if count != 1:
             raise ValueError("old_text_not_found" if count == 0 else "old_text_not_unique")
-        if max_share is not None and len(args["old_text"]) > max_share * len(text):
+        if max_share is not None and len(old) > max_share * len(text):
             raise ValueError("edit_too_large")
-        updated = text.replace(args["old_text"], args["new_text"], 1)
-        data = updated.encode("utf-8")
-        if len(data) > MAX_WRITE:
-            raise ValueError("content_too_large")
+        updated = text.replace(old, new, 1)
+        data = edit_bytes(text, updated)
         target.write_bytes(data)
         return {"path": args["path"], "bytes": len(data), "lines": len(updated.splitlines())}
 
+    def changes(self) -> Changes:
+        return compare(self.base, self.root, self.links, self.writable)
+
     def changed_files(self) -> list[str]:
-        """Files that differ from the base, excluding shared dependencies and omitted secrets."""
-        changed = []
-        tracked = {p for p in _git("ls-files", "-z", cwd=self.base).split("\0") if p and not secret_path(p)}
-        for current, folders, files in os.walk(self.root):
-            for folder in folders[:]:
-                path = Path(current) / folder
-                relative = path.relative_to(self.root).as_posix()
-                if relative in self.links or path.is_symlink() or path.is_junction():
-                    folders.remove(folder)
-                    if relative not in self.links or path.resolve() != (self.base / relative).resolve():
-                        raise ValueError("Unexpected directory link in run copy")
-            for name in files:
-                path = Path(current) / name
-                relative = path.relative_to(self.root).as_posix()
-                if path.is_symlink():
-                    raise ValueError("Unexpected file link in run copy")
-                original = self.base / relative
-                if relative not in tracked or original.read_bytes() != path.read_bytes():
-                    changed.append(relative)
-                tracked.discard(relative)
-        return sorted(changed + list(tracked))
+        return self.changes().paths
 
     def diff(self) -> str:
-        chunks = []
-        for relative in self.changed_files():
-            original = self.base / relative
-            if secret_path(relative):
-                continue
-            before = original.read_text(encoding="utf-8", errors="replace").splitlines(True) if original.is_file() else []
-            path = self.root / relative
-            after = path.read_text(encoding="utf-8", errors="replace").splitlines(True) if path.is_file() else []
-            chunks.extend(difflib.unified_diff(before, after, f"a/{relative}", f"b/{relative}"))
-        return "".join(chunks)
+        return self.changes().patch.decode("utf-8", errors="replace")
 
     def delete(self) -> None:
         # Python 3.12 rmtree removes junctions and directory symlinks without traversing them.

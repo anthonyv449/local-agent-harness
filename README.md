@@ -118,19 +118,21 @@ $env:PYTHONPATH = 'src;benchmarks'; $env:LAH_WEBSITE = '<website checkout>'
 python -m unittest discover -s tests
 ```
 
-## Jest tasks from TOML (spec 005, phase 2)
+## Jest tasks from TOML (spec 005)
 
-Start from [Books](tasks/books-store-test.toml) or [Resume](tasks/resume-store-test.toml). Keep the task file outside the target checkout. Review its commands before running `prepare`: they run as you in a local clone. Re-run `prepare` once after upgrading from the old commit-only base cache.
+Start from [Books](tasks/books-store-test.toml) or [Resume](tasks/resume-store-test.toml). Keep the task file outside the target checkout. Review its commands before running `prepare`: they run as you in a local clone. Re-run `prepare` once after upgrading from the old commit-only base cache, and again after this phase if an existing base was checked out with a different `core.autocrlf` than the owner.
 
 ```powershell
 $env:PYTHONPATH = 'src'
 python -m agent_harness.coding prepare --repo <website-checkout> --task tasks/books-store-test.toml
-python -m agent_harness.coding run --repo <website-checkout> --task tasks/books-store-test.toml --preset isolated --keep-last-passing --trace-out books.jsonl
+python -m agent_harness.coding run --repo <website-checkout> --task tasks/books-store-test.toml --preset isolated --keep-last-passing --trace-out books.jsonl --patch-out books.patch
 ```
 
 An install also provides `agent-harness-code`. Without `commit`, `prepare` pins the checkout's current HEAD for that task file; `run` reuses it even if HEAD moves. Edits to an unpinned task require a new `prepare`. Runs use only the dependency folders listed in `prepare.link`. For Jest, include `node_modules`, a local Jest install and a tracked config (default `jest.config.js`). The grade reports how many common secret files were omitted. This is not an OS sandbox.
 
-The general command uses exact paths and guarded Jest only. Passing the task's own tests is `unverified` (exit 3), not independent acceptance. Use `benchmarks/coding_task.py` above for the pinned tasks' **hidden mutation scores**. Both commands share task definitions and run settings. Patterns, Git patches, non-Jest runners and custom acceptance files are later phases.
+`files.read` may use patterns: `*` stays in one folder and `**` crosses folders. Those patterns are resolved to a fixed list at the pinned commit. Binary files, files over 1 MiB, and files that are not UTF-8 are skipped and counted. `files.write` stays exact. `.git`, linked dependency folders, and common secret names are refused even when a pattern matches. An edit is limited by the size of the change (16 KiB), not the whole file, and a file may not grow past 1 MiB. When many files match, the starting prompt names the patterns instead of every path. Search is a later phase.
+
+The changed-file check and the exported patch come from Git, using a temporary index so the base copy is not written. New files covered by the pinned commit's `.gitignore` are counted and ignored. Any other change outside the write list fails the run and withholds the patch. `git apply --check books.patch` should succeed at the pinned commit. The general command still uses guarded Jest only. Passing the task's own tests is `unverified` (exit 3), not independent acceptance. Use `benchmarks/coding_task.py` above for the pinned tasks' **hidden mutation scores**. Both commands share task definitions and run settings. Non-Jest runners and custom acceptance files are later phases.
 
 ## Tools (spec 005)
 

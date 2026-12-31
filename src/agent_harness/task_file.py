@@ -1,4 +1,4 @@
-"""Operator-supplied coding tasks. Phase 2 supports exact paths and guarded Jest only."""
+"""Operator-supplied coding tasks. Only files.read may contain patterns."""
 import hashlib
 import re
 import tomllib
@@ -31,6 +31,12 @@ def secret_path(path: str) -> bool:
     return False
 
 
+def protected_path(path: str, links: tuple[str, ...]) -> bool:
+    parts = path.casefold().split("/")
+    return (".git" in parts or "node_modules" in parts or secret_path(path)
+            or any((path.casefold() + "/").startswith(link.casefold() + "/") for link in links))
+
+
 def _table(value, name, required, optional=()):
     if not isinstance(value, dict):
         raise ValueError(f"{name} must be a table")  # noqa: TRY004 - invalid TOML field, not a Python API error
@@ -52,13 +58,14 @@ def _string(value, name):
 def _path(value, name, links=()):
     path = _string(value, name)
     parts = path.casefold().split("/")
-    if (re.search(r'[\\:*?"<>|\x00-\x1f]', path)
+    if (re.search(r'[\\:?"<>|\x00-\x1f]', path)
+            or ("*" in path and name != "files.read")
+            or any("**" in part and part != "**" for part in parts)
             or any(p in {"", ".", "..", ".git"} or p.endswith((" ", "."))
                    or PureWindowsPath(p).is_reserved() for p in parts)
             or secret_path(path)):
-        raise ValueError(f"{name}: expected a safe exact repository-relative path: {path}")
-    if name != "prepare.link" and ("node_modules" in parts or any(
-            (path.casefold() + "/").startswith(link.casefold() + "/") for link in links)):
+        raise ValueError(f"{name}: invalid repository-relative path: {path}")
+    if name != "prepare.link" and protected_path(path, links):
         raise ValueError(f"{name} cannot access a dependency folder: {path}")
     return path
 
@@ -91,7 +98,7 @@ def load_task(path: Path, repo: Path | None = None) -> CodingTask:
     prepare = _table(data.get("prepare", {}), "prepare", set(), {"commands", "link"})
     test = _table(data["test"], "test", {"runner", "paths"}, {"config", "suite", "timeout_seconds"})
     if test["runner"] != "jest":
-        raise ValueError("Only the guarded jest runner is supported in phase 2")
+        raise ValueError("Only the guarded jest runner is supported")
     timeout = test.get("timeout_seconds", 120)
     if type(timeout) is not int or timeout <= 0:
         raise ValueError("test.timeout_seconds must be a positive integer")
