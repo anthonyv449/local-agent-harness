@@ -493,7 +493,8 @@ class TextEditTests(TestCase):
     def test_test_guidance_is_opt_in_and_names_no_project(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from test_agent import ScriptedModel
-        from agent_harness.runtime import TEST_GUIDANCE, Turn, run
+        from agent_harness.coding_toolset import TEST_GUIDANCE
+        from agent_harness.runtime import Turn, run
         for enabled in (True, False):
             model = ScriptedModel(Turn("x"), Turn("x"), Turn("x"))
             run(model, "t", None, lambda _: None, workspace=self.copy, run_tests=lambda: None,
