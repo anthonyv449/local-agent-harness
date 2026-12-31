@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import traceback
 
 from agent_harness.coding_toolset import CodingTools
 from agent_harness.commands import exact_name_pattern, run_jest
@@ -194,6 +195,14 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
                 "test_guidance": args.test_guidance, "mutation_check": args.mutation_check,
                 "isolation_check": args.isolation_check, "unattended": args.unattended, "kept_awake": awake,
                 "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
+
+        def tool_crashed(name: str, error: Exception) -> None:
+            # The trace holds only the error's type, so keep the full error where it is private.
+            text = "".join(traceback.format_exception(error))
+            print(f"\n--- {name} crashed ---\n{text}", file=sys.stderr)
+            if session is not None:
+                session.append("tool_crash", {"tool": name, "text": text})
+
         outcome = "crashed"
         try:
             if state["copy"] is not None:
@@ -202,7 +211,7 @@ def _run_task(args, task, root, record, awake, before, base, store) -> int:
             state["answer"] = ""
             state["answer"] = run(
                 model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
-                call_seconds=args.call_seconds, toolsets=(coding_tools(copy),),
+                call_seconds=args.call_seconds, toolsets=(coding_tools(copy),), on_tool_crash=tool_crashed,
                 save_message=session.message if session else None)
             outcome = "answer"
         except RunError as error:

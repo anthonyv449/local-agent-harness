@@ -21,7 +21,7 @@
 
 The random runs first exposed two trace differences in the draft: a missing `not_tried` count, and disabled tools logged as `unknown`. Keep the comparison as a test while the move is made.
 
-**Compatibility** Move the code first and keep `run()`'s 11 coding parameters as a thin adapter, so existing tests check the move unchanged. Then switch callers to `toolset=` and remove them.
+**Compatibility** Move the code first and keep `run()`'s 11 coding parameters as a thin adapter, so existing tests check the move unchanged. Then switch callers to `toolsets=` and remove them.
 
 **Rejected** Moving the fixture and tracing tools too. Tracing tools refund budget, narrow the next turn, and trigger recovery turns inside the loop. Moving them would risk spec 003's recorded behavior for no current use.
 

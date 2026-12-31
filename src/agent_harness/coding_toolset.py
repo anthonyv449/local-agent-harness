@@ -3,6 +3,7 @@
 The permission boundary is the working copy's file lists and the task's fixed test command.
 """
 from collections.abc import Callable
+import re
 
 from . import isolation_check as isolation
 from . import mutation_check as mutation
@@ -22,6 +23,20 @@ TEST_GUIDANCE = (
     " not only that something was called."
     "\n- For each behavior you test, ask what change to the code would break it, and make sure a test would fail."
 )
+
+
+def _refusal_code(error: Exception) -> str | None:
+    """The code for a request that was refused on purpose, or None when something broke.
+
+    Refusals are plain errors whose text is a code. Errors from the operating system or a parser carry a
+    message instead, which must not reach the trace because it can hold paths or file contents."""
+    if isinstance(error, UnicodeError):
+        return "not_utf8"
+    if type(error) is PermissionError and error.errno is None:
+        return str(error) or "path_not_allowed"
+    if type(error) is ValueError and re.fullmatch(r"[a-z0-9_]*", str(error)):
+        return str(error) or "invalid_arguments"
+    return None
 
 
 class CodingTools:
@@ -110,12 +125,14 @@ class CodingTools:
     def execute(self, name: str, args: object) -> ToolResult:
         try:
             content, fields, hint = self._calls[name](args)
-        except PermissionError as error:
-            return ToolResult(str(error) or "path_not_allowed")
-        except ValueError as error:
-            status = str(error) or "invalid_arguments"
-            return ToolResult(status, hint=(
-                "old_text covers most of the file. Use write_file to rewrite it." if status == "edit_too_large" else ""
+        except Exception as error:
+            code = _refusal_code(error)
+            if code is None:
+                # Whatever broke may have changed files, so earlier test results no longer count.
+                self._tested_since_write = self._checked_since_write = False
+                raise
+            return ToolResult(code, hint=(
+                "old_text covers most of the file. Use write_file to rewrite it." if code == "edit_too_large" else ""
             ))
         return ToolResult("ok", content, "allowed", hint, fields)
 

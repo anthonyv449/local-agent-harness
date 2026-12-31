@@ -186,18 +186,40 @@ class CodingRunTests(Folder):
         def broken(*args, **kwargs):
             raise OSError("gone")
 
-        for turns, tests, error, outcome in (
+        def harness_bug(*args, **kwargs):
+            raise RuntimeError("bug in the harness, not a tool")
+
+        for turns, tests, patches, outcome in (
             ((RunError("model_timeout"),), None, None, "model_timeout"),
-            ((Turn(calls=[call("run_tests")]),), broken, OSError, "crashed"),
+            ((Turn(calls=[call("run_tests")]),) * 2, broken, None, "tool_crashed"),
+            ((), None, harness_bug, "crashed"),
         ):
             with self.subTest(outcome=outcome):
                 self.setUp()
-                if error is None:
+                if patches is None:
                     self.run_task(*turns, tests=tests)
                 else:
-                    with self.assertRaises(error):
+                    with patch.object(coding_task, "CodingTools", patches), self.assertRaises(RuntimeError):
                         self.run_task(*turns, tests=tests)
                 self.assertEqual(self.store().all()[0]["outcome"], outcome)
+
+    def test_a_tool_crash_is_kept_in_full_in_the_session_but_not_in_the_trace(self):
+        results = iter([OSError("private detail"), CommandResult(0, 0.1, False, "PASS", {"numTotalTests": 1}, {})])
+
+        def flaky(*args, **kwargs):
+            result = next(results)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        self.run_task(Turn(calls=[self.WRITE]), Turn(calls=[call("run_tests")]), Turn(calls=[call("run_tests")]),
+                      Turn("ok"), tests=flaky)
+        self.assertEqual(self.code, 0)
+        store = self.store()
+        (crash,) = [e for e in store.events(store.all()[0]["id"]) if e["type"] == "tool_crash"]
+        self.assertIn("OSError: private detail", crash["payload"]["text"])
+        self.assertIn('"error": "OSError"', self.trace)
+        self.assertNotIn("private detail", self.trace)
 
     def test_a_failed_save_does_not_change_the_result(self):
         def break_database(*args, **kwargs):

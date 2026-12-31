@@ -9,7 +9,7 @@ from typing import Protocol
 
 @dataclass
 class ToolResult:
-    status: str  # "ok" or a refusal code such as "path_not_allowed". Written to the trace.
+    status: str  # "ok", a refusal code such as "path_not_allowed", or "tool_crashed". In the trace.
     content: str = ""  # For the model only.
     decision: str = "denied"  # "allowed" once the toolset's permission check passes.
     hint: str = ""  # Short advice shown to the model with the result.
@@ -33,7 +33,9 @@ class Toolset(Protocol):
         """Text added to the system prompt."""
 
     def execute(self, name: str, args: object) -> ToolResult:
-        """Check and run one call. args is untrusted model output. Bad requests return a refusal."""
+        """Check and run one call. args is untrusted model output. Bad requests return a refusal.
+
+        Raise only when something is broken. The loop reports that to the model as tool_crashed."""
 
     def before_answer(self) -> Reminder | None:
         """What the agent still has to do before its answer is accepted. Each reminder is given once."""

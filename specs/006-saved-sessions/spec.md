@@ -52,7 +52,7 @@ Saved messages are not enough to resume. `run()` also keeps counters and flags i
 - **FR-001** Save each message when it joins the conversation, and an assistant's tool calls before any of them runs.
 - **FR-002** Record the task ID, repository path, commit, model, settings, outcome, and grade with each session. Give each retry its own session.
 - **FR-003** Refuse a database path inside any Git repository, before loading the model.
-- **FR-004** Never store reasoning text.
+- **FR-004** Never store reasoning text. Tool crashes are stored in full as `tool_crash` events (spec 005, FR-025).
 - **FR-005** Never let a failed save change a run's result. After a failure, save nothing more in that session, so it has no hidden gap.
 - **FR-006** Save by default for coding runs, with `--no-save-session` to turn it off. Fixture and tracing runs save nothing.
 - **FR-007** Use only the standard library. Refuse a database written by a different schema version.

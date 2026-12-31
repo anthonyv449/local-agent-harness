@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from .coding_tools import CODING_TOOL_NAMES
 from .committed_sources import CLAIM, CLAIM_MISSING, MISSING, INTENT_SEARCH, READ_CANDIDATE, TOOLS as SOURCE_TOOLS, CommittedSources
-from .tools import Toolset
+from .tools import ToolResult, Toolset
 
 
 class RunError(Exception):
@@ -104,6 +104,7 @@ def run(
     call_seconds: float = 60,
     save_message: Callable[[dict], None] | None = None,
     toolsets: tuple[Toolset, ...] = (),
+    on_tool_crash: Callable[[str, Exception], None] | None = None,
 ) -> str:
     run_id = uuid4().hex
     started = monotonic()
@@ -226,7 +227,7 @@ def run(
     rejected_claims: dict[tuple, str] = {}
     missing_offered = False
     citation_only = structured_action_pending = False
-    attempts = consecutive_failures = 0
+    attempts = consecutive_failures = consecutive_crashes = 0
     read_succeeded = evidence_finished = focus_next = False
     event("start", model=model.name, tools_enabled=bool(tools), deadline_s=seconds,
           required_fixture_count=len(pending), skill=skill[0] if skill else None)
@@ -393,12 +394,25 @@ def run(
                 result = ""
                 source_range = {}
                 hint = ""
+                crashed = False
                 if focus_read and name != source_read_name:
                     event("tool", step=step, index=index, tool="unavailable",
                           decision="denied", status="read_focus_violation", bytes=0)
                     raise RunError("read_focus_violation")
                 if isinstance(name, str) and name in toolset_for:
-                    outcome = toolset_for[name].execute(name, args)
+                    try:
+                        outcome = toolset_for[name].execute(name, args)
+                    except RunError:
+                        raise
+                    except Exception as error:
+                        # Tell the agent and carry on. The trace gets only the type, because the message can
+                        # hold file contents (FR-025).
+                        crashed = True
+                        if on_tool_crash is not None:
+                            on_tool_crash(name, error)
+                        outcome = ToolResult(
+                            "tool_crashed", decision="allowed", fields={"error": type(error).__name__},
+                            hint="The tool itself failed, which may not be your request's fault. Try it once more.")
                     status, decision, result = outcome.status, outcome.decision, outcome.content
                     source_range, hint = dict(outcome.fields), outcome.hint
                 if name == "claim_missing_link" and sources is not None and sources.allow_missing_links:
@@ -551,6 +565,11 @@ def run(
                     **({"reserve": True} if spend_reserve else {}),
                 )
                 consecutive_failures = 0 if status == "ok" else consecutive_failures + 1
+                consecutive_crashes = consecutive_crashes + 1 if crashed else 0
+                if consecutive_crashes >= 2:
+                    # Not in unattended.INFRA_OUTCOMES: the agent's own code can cause a crash, and a rerun
+                    # must not turn a model failure into a pass.
+                    raise RunError("tool_crashed")
                 if consecutive_failures >= 2:
                     raise RunError("repeated_tool_failure")
                 messages.append({

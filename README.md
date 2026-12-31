@@ -116,6 +116,12 @@ $env:PYTHONPATH = 'src;benchmarks'; $env:LAH_WEBSITE = '<website checkout>'
 python -m unittest discover -s tests
 ```
 
+## Tools (spec 005)
+
+The coding tools sit behind the interface in [tools.py](src/agent_harness/tools.py): a toolset lists its schemas, runs a call with `execute(name, args)`, and says what is left to do before the agent answers. The loop in `runtime.py` takes any number of them through `toolsets=`, so a new kind of tool needs no change to the loop. The fixture and tracing tools are still inside it.
+
+If a tool breaks, the agent is told and can carry on. Two breaks in a row end the run as `tool_crashed`. The trace records only the error's type. The full error goes to stderr and the saved session.
+
 ## Saved sessions (spec 006)
 
 Each coding run saves its full conversation, final diff, outcome, and grade to a private SQLite database at `~/.local-agent-harness/sessions.db`. Messages are saved as they happen, so a run that crashes or is killed keeps everything up to that point. Resuming a run from a saved session is not built yet.
