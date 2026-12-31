@@ -1,7 +1,8 @@
 """Run a spec 004 coding task in an isolated working copy, grade it, and print the diff for review.
 
 prepare is the operator step and the only one that uses the network. run never commits, pushes,
-or deploys. The trace stores sizes, counts, and outcomes, never file contents or model text.
+or deploys. The trace stores sizes, counts, and outcomes, never file contents or model text. The full
+conversation goes to a private local database instead (spec 006), unless --no-save-session is given.
 """
 import argparse
 from contextlib import nullcontext
@@ -13,6 +14,7 @@ import sys
 from agent_harness.commands import exact_name_pattern, run_jest
 from agent_harness.ollama import APPROVED_MODELS, DEFAULT_MODEL, OllamaModel, request
 from agent_harness.runtime import RunError, run
+from agent_harness.sessions import SessionStore, default_path
 from agent_harness.unattended import ensure_ollama, keep_awake, run_with_retries, warm_up
 from agent_harness.workspace import (
     WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
@@ -87,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
                                   "and retry infrastructure failures.")
     run_command.add_argument("--retries", type=int, choices=range(0, 4), default=1,
                              help="With --unattended, reruns after an infrastructure failure (never a model failure).")
+    run_command.add_argument("--no-save-session", action="store_true",
+                             help="Do not save this run's conversation to the local sessions database.")
     return parser
 
 
@@ -117,14 +121,28 @@ def main(argv=None) -> int:
             trace.write(line + "\n")
             trace.flush()
 
-    with keep_awake() if args.unattended else nullcontext(False) as awake:
-        return _run(args, task, root, record, awake)
+    try:
+        with keep_awake() if args.unattended else nullcontext(False) as awake:
+            return _run(args, task, root, record, awake)
+    finally:
+        if trace is not None:
+            trace.close()
 
 
 def _run(args, task, root, record, awake) -> int:
     before = owner_snapshot(args.website)
     base = root / "base" / task.commit[:12]
     verify_base(base, task.commit)
+    # Opened before the model loads, so a refused or unreadable database stops the run early.
+    store = None if args.no_save_session else SessionStore(default_path())
+    try:
+        return _run_task(args, task, root, record, awake, before, base, store)
+    finally:
+        if store is not None:
+            store.close()
+
+
+def _run_task(args, task, root, record, awake, before, base, store) -> int:
     think = None if args.think is None else args.think == "on"
     model = OllamaModel(num_predict=args.generation_cap, model=args.model, think=think, num_ctx=args.num_ctx)
 
@@ -137,14 +155,24 @@ def _run(args, task, root, record, awake) -> int:
         return {"digest": digest, "runtime": ollama["version"], "ollama_started": ollama["started"],
                 "warm_up_s": warm_s}
 
-    state = {"copy": None, "answer": ""}
+    state = {"copy": None, "answer": "", "session": None}
+
+    def start_session():
+        if store is None:
+            return None
+        settings = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()}
+        return store.start(task_id=task.id, repo=str(args.website.resolve()), commit=task.commit, model=model.name,
+                           settings={**settings, "options": model.options},
+                           on_error=lambda code: record({"event": "session_save_failed", "error": code}))
 
     def attempt(number: int) -> str:
         try:
             ready = prepare_model(number)
         except RunError as error:
             return error.code
-        record({"event": "pilot", "attempt": number, "task": task.id, "commit": task.commit, "model": model.name,
+        session = state["session"] = start_session()
+        record({"event": "pilot", "attempt": number, "session": session.id if session else None,
+                "task": task.id, "commit": task.commit, "model": model.name,
                 "digest": ready["digest"], "runtime": ready["runtime"], "options": model.options,
                 "think": args.think, "preset": args.preset, "tool_budget": args.tool_budget,
                 "deadline_s": args.seconds, "test_timeout_s": args.test_timeout, "readable": list(task.readable),
@@ -155,11 +183,12 @@ def _run(args, task, root, record, awake) -> int:
                 "test_guidance": args.test_guidance, "mutation_check": args.mutation_check,
                 "isolation_check": args.isolation_check, "unattended": args.unattended, "kept_awake": awake,
                 "ollama_started": ready["ollama_started"], "warm_up_s": ready["warm_up_s"]})
-        if state["copy"] is not None:
-            state["copy"].delete()
-        copy = state["copy"] = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
-        state["answer"] = ""
+        outcome = "crashed"
         try:
+            if state["copy"] is not None:
+                state["copy"].delete()
+            copy = state["copy"] = WorkingCopy.create(base, root, readable=task.readable, writable=task.writable)
+            state["answer"] = ""
             state["answer"] = run(
                 model, task.text, None, record, seconds=args.seconds, tool_limit=args.tool_budget,
                 workspace=copy, allow_text_edits=args.text_edits, check_on_write=args.check_on_write,
@@ -168,10 +197,18 @@ def _run(args, task, root, record, awake) -> int:
                 mutation_check=args.mutation_check, isolation_check=args.isolation_check,
                 run_single=lambda name: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout,
                                                  name_pattern=exact_name_pattern(name)),
-                run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout))
-            return "answer"
+                run_tests=lambda: run_jest(copy.root, copy.meta, task.test_paths, timeout=args.test_timeout),
+                save_message=session.message if session else None)
+            outcome = "answer"
         except RunError as error:
-            return error.code
+            outcome = error.code
+        except KeyboardInterrupt:
+            outcome = "interrupted"
+            raise
+        finally:
+            if session is not None:
+                session.finish(outcome)
+        return outcome
 
     outcome = run_with_retries(attempt, lambda number: None,
                                retries=args.retries if args.unattended else 0, record=record)
@@ -191,6 +228,9 @@ def _run(args, task, root, record, awake) -> int:
                       "owner_checkout_unchanged": after == before})
         grade["passed"] = bool(grade["passed"] and grade["only_allowed_files"] and grade["owner_checkout_unchanged"])
         record({"event": "grade", **grade})
+        if state["session"] is not None:
+            state["session"].append("diff", {"text": copy.diff()})
+            state["session"].grade(grade)
         print("\n--- diff for review ---\n" + (copy.diff() or "(no changes)"), file=sys.stderr)
         if answer:
             print("\n--- answer ---\n" + answer, file=sys.stderr)

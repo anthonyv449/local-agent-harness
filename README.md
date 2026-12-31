@@ -111,3 +111,17 @@ The Jest integration tests run when `LAH_WEBSITE` is set:
 $env:PYTHONPATH = 'src;benchmarks'; $env:LAH_WEBSITE = '<website checkout>'
 python -m unittest discover -s tests
 ```
+
+## Saved sessions (spec 006)
+
+Each coding run saves its full conversation, final diff, outcome, and grade to a private SQLite database at `~/.local-agent-harness/sessions.db`. Messages are saved as they happen, so a run that crashes or is killed keeps everything up to that point. Resuming a run from a saved session is not built yet.
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m agent_harness.sessions list
+python -m agent_harness.sessions show <id>
+python -m agent_harness.sessions export <id>
+python -m agent_harness.sessions delete <id>
+```
+
+An ID can be shortened to its first few characters. `export` prints JSON Lines, and `path` prints where the database is. Set `LAH_SESSIONS_DB` to keep it elsewhere; a path inside any Git repository is refused. Pass `--no-save-session` to a run to save nothing. Traces are unchanged and still hold no prompts, file contents, or model text.
