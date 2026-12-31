@@ -2,7 +2,7 @@
 
 **Feature Branch** `005-any-repository`  
 **Created** 2026-12-22  
-**Status** Phase 1 of [plan.md](plan.md) (User Story 5) is implemented and tested offline. The rest is planned. The owner accepted decisions 1–8 on 2026-12-22 and added decision 9 on 2026-12-31.  
+**Status** Phase 1 measured on Windows. Phase 2 implements task files and the shared Jest command for exact paths. See [tasks.md](tasks.md) for verification and remaining work.
 **Roadmap** Finishes the milestone 4 coding pilot by making it general. The milestone 5 comparison with external agents can then use tasks from more than one repository.
 
 **Input** Run the harness on any local Git repository with one command. The operator describes the task in a file instead of editing Python, and every spec 004 boundary still holds.
@@ -149,7 +149,7 @@ write = ["personal-website-api.Tests/SearchBooksLogicTests.cs"]
 
 [test]
 runner = "command"
-command = ["dotnet", "test", "--no-restore", "--logger", "trx;LogFileName={report}"]
+command = ["dotnet", "test", "personal-website-api.Tests", "--logger", "trx;LogFileName={report}"]
 report = "trx"
 network = "unguarded"         # required, because the harness cannot block this runner's network
 ```
@@ -183,7 +183,7 @@ python -m agent_harness.coding run --repo <checkout> --task <task file> --preset
 **Files**
 
 - **FR-008** Resolve readable patterns to a fixed file list at the pinned commit. Writable paths are exact. Report how many files were matched and how many were skipped as binary, too large, or not UTF-8, rather than failing the run.
-- **FR-009** Always refuse `.git`, dependency folders, and common secret files such as `.env*`, private keys, and `local.settings.json`, even when a pattern matches them.
+- **FR-009** Always refuse `.git`, dependency folders, and common secret files such as `.env*`, private keys, and `local.settings.json`, even when a pattern matches them. Omit recognized tracked secrets from run copies by default and report their count, not their names.
 - **FR-010** Limit an edit by the size of the change rather than the size of the file, within a recorded maximum file size.
 - **FR-011** Ignore files the pinned commit's own ignore rules cover when checking changed files, and record how many there were. Any other change outside the writable list fails the run.
 
@@ -246,7 +246,7 @@ SC-002 measures whether the harness works on a new repository, not whether the m
 
 ## Decisions
 
-Decisions 1 to 8 were accepted by the owner on 2026-12-22, and decision 9 on 2026-12-31. Decisions 1 to 3 shape the build the most.
+Decisions 1 to 8 were accepted by the owner on 2026-12-22, and decisions 9 and 10 on 2026-12-31. Decisions 1 to 3 shape the build the most.
 
 | # | Question | Decision | Why, and what it costs |
 |---|---|---|---|
@@ -259,6 +259,7 @@ Decisions 1 to 8 were accepted by the owner on 2026-12-22, and decision 9 on 202
 | 7 | How much of issue #4 belongs here? | The split and general search. No new stack profiles. | Coding tasks need to find code, not trace routes. Write a second profile when a tracing task needs one. |
 | 8 | What is the command called? | `python -m agent_harness.coding`, also installed as `agent-harness-code`. | `agent-harness` already treats its first argument as a fixture question, so a subcommand there would be ambiguous. |
 | 9 | Do tools move out of the loop now? | Yes, for coding and search tools. | New tools stop growing the loop, a tool crash no longer ends the run, and other agents can reuse the loop. Fixture and tracing tools stay where they are, because specs 001–003 are finished and depend on their exact behavior. |
+| 10 | Should runs copy tracked secrets? | No. Omit recognized secret files by default and report a count. | Tests should not find them in their working directory. This does not isolate the process from the rest of the computer. |
 
 ## Scope
 
@@ -271,7 +272,7 @@ Out of scope: cloud models, cloning from a URL, operating-system sandboxing, new
 - The operator trusts the repository enough to run its install and test commands by hand. The harness limits the agent. It does not make a hostile repository safe to run.
 - The Jest guard is not operating-system isolation, as spec 004 recorded. Agent-written tests run with the operator's file access, so the checkout comparison detects a change there but does not prevent one.
 - `qwen3-coder:30b` with the `isolated` preset stays the starting point. Its results come from Jest tasks and may not carry over to other languages.
-- Restored .NET packages can be reused in a fresh copy without the network. This is untested and should be the first thing planning checks, because decision 3 depends on it.
+- A full build must warm the NuGet cache for the API. A clean clone passed with local package sources only; see the [Windows check](research.md#8-net-on-windows). This is not proof that every process ran offline.
 - The `harness-comparison` branch and the fix for [issue #6](https://github.com/anthonyv449/local-agent-harness/issues/6) land separately. Implementation starts from `main` after them and keeps `TASKS` importable from `coding_tasks.py`, which the comparison tools use.
 - Runs save their conversation as [spec 006](https://github.com/anthonyv449/local-agent-harness/pull/10) describes. FR-022 limits the trace, not the saved session.
 - No further constitution change is needed. Principle III applies as written: operator-approved inputs, isolated copies, local inference, and explicit approval to publish.

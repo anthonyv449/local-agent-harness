@@ -13,10 +13,10 @@ Run the coding agent on any local Git repository from one task file. First move 
 | Check | Who | Why |
 |---|---|---|
 | Merge #7, #8, #9, and #10 | Owner | The plan starts from `main` with all four. They merge together cleanly. |
-| Run the .NET check in [quickstart.md](quickstart.md#1-net-check) on the Windows PC | Owner | Decision 3 depends on it. It could not run where this plan was written, because .NET could not be installed there. |
-| Answer the question below | Owner | It adds a rule the spec does not have |
+| Run the .NET check in [quickstart.md](quickstart.md#1-net-check) on the Windows PC | Owner | [Local-cache results](research.md#8-net-on-windows) recorded. Confirm disconnected operation before phase 4. |
+| Decide whether to copy tracked secrets | Owner | Decided: exclude them by default (decision 10). |
 
-**Open question: should run copies leave out tracked secret files?** FR-009 stops the agent from reading files such as `local.settings.json`, but each run copies every tracked file. A test the agent wrote could still open one and print it, which would put it in the tool result and the saved session. Recommended: leave these files out of run copies and report how many were left out. The cost is that a project whose tests need such a file would fail its first check and need the file named in the task. This lowers the risk but does not remove it, since tests run with the operator's file access.
+**Tracked secrets:** omit recognized secret files from run copies and report only how many were left out. Tests that depend on them need synthetic fixtures. This lowers the risk but does not remove it, since tests run with the operator's file access.
 
 ## Technical Context
 

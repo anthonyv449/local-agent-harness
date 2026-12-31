@@ -28,7 +28,7 @@ def _passed(result) -> bool:
 
 def baseline(base: Path, root: Path, task) -> dict:
     """Suite results of the unmodified commit, cached once per base copy."""
-    cache = base.parent / f"{task.commit[:12]}.baseline.json"
+    cache = base.with_suffix(".baseline.json")
     if cache.exists():
         return json.loads(cache.read_text(encoding="utf-8"))
     copy = WorkingCopy.create(base, root, readable=(), writable=())

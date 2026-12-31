@@ -9,7 +9,7 @@ from unittest import TestCase, skipUnless
 from agent_harness.coding_toolset import TEST_GUIDANCE, CodingTools
 from agent_harness.commands import GUARD, jest_config
 from agent_harness.workspace import (
-    MAX_WRITE, WorkingCopy, check_root, owner_snapshot, prepare_base, verify_base,
+    MAX_WRITE, WorkingCopy, check_root, default_root, owner_snapshot, prepare_base, verify_base,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
@@ -175,9 +175,7 @@ class JestIntegrationTests(TestCase):
         website = Path(os.environ["LAH_WEBSITE"])
         task = coding_tasks.TASKS["books-store-test"]
         before = owner_snapshot(website)
-        base = prepare_base(website, task.commit, Path(os.environ.get("LAH_WORK_ROOT", Path.home()
-                            / ".local-agent-harness" / "work")),
-                            install=[[shutil.which(c[0]) or c[0], *c[1:]] for c in task.prepare])
+        base = prepare_base(website, task.commit, default_root(), install=task.prepare, links=task.links)
         work = WorkingCopy.create(base, base.parent.parent, readable=task.readable,
                                   writable=task.writable)
         try:
@@ -271,12 +269,10 @@ def json_dump(events):
 @skipUnless(os.environ.get("LAH_WEBSITE"), "Set LAH_WEBSITE to run the grader against Jest")
 class GraderIntegrationTests(TestCase):
     def test_reference_catches_every_mutant_and_an_empty_test_catches_none(self):
-        from agent_harness.workspace import default_root
         from coding_grader import books_store
         task = coding_tasks.TASKS["books-store-test"]
         root = default_root()
-        base = root / "base" / task.commit[:12]
-        verify_base(base, task.commit)
+        base = prepare_base(Path(os.environ["LAH_WEBSITE"]), task.commit, root, install=task.prepare, links=task.links)
         reference = (Path(__file__).resolve().parents[1] / "benchmarks" / "coding_grader" / "reference"
                      / "useBookStore.test.js").read_text(encoding="utf-8")
         good = books_store.grade(base, root, task, reference)
@@ -287,12 +283,10 @@ class GraderIntegrationTests(TestCase):
         self.assertEqual(empty["mutants_caught"], [])
 
     def test_held_out_reference_catches_every_mutant_and_an_empty_test_catches_none(self):
-        from agent_harness.workspace import default_root
         from coding_grader import resume_store
         task = coding_tasks.TASKS["resume-store-test"]
         root = default_root()
-        base = root / "base" / task.commit[:12]
-        verify_base(base, task.commit)
+        base = prepare_base(Path(os.environ["LAH_WEBSITE"]), task.commit, root, install=task.prepare, links=task.links)
         reference = (Path(__file__).resolve().parents[1] / "benchmarks" / "coding_grader" / "reference"
                      / "fetchResume.test.js").read_text(encoding="utf-8")
         good = resume_store.grade(base, root, task, reference)
